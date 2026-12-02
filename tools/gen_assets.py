@@ -542,6 +542,16 @@ def build_bg_tiles() -> Canvas:
             c.fill_rect(ox, oy + 2, step, 4, CRIMSON_MID)
             c.fill_rect(ox, oy + 2, step, 2, GOLD_HI)
 
+        # Charged / MAX Gold-White Laser Bar (tiles 206..=214)
+        ox, oy = tile_origin(206 + step)
+        c.fill_rect(ox, oy, 8, 8, PANEL_DARK)
+        c.hline(ox, ox + 7, oy + 1, GOLD_HI)
+        c.hline(ox, ox + 7, oy + 6, GOLD_HI)
+        if step > 0:
+            c.fill_rect(ox, oy + 2, step, 4, GOLD_DARK)
+            c.fill_rect(ox, oy + 2, step, 3, GOLD_HI)
+            c.hline(ox, ox + step - 1, oy + 2, WHITE_CORE)
+
     # 59, 60: Gauge caps
     ox, oy = tile_origin(59)
     c.fill_rect(ox, oy, 8, 8, PANEL_DARK)

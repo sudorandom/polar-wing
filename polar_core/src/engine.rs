@@ -13,8 +13,9 @@ use crate::types::{
 const PLAYER_SPEED_ORTHO: i32 = 590; // ~2.30 px/frame
 const PLAYER_SPEED_DIAG: i32 = 418; // ~1.63 px/frame
 const PLAYER_MARGIN_X: i32 = 10 << FP_SHIFT;
-const PLAYER_MARGIN_TOP: i32 = 14 << FP_SHIFT;
+const PLAYER_MARGIN_TOP: i32 = 18 << FP_SHIFT;
 const PLAYER_MARGIN_BOT: i32 = 12 << FP_SHIFT;
+const PLAYFIELD_CENTER_X: i32 = 120;
 
 /// Player core lethal hitbox radius (tight arcade danmaku 2.5 px core!).
 const PLAYER_HIT_RADIUS_PX: i32 = 3;
@@ -217,8 +218,8 @@ impl GameState {
             chapter,
             difficulty,
             arcade_run,
-            player_x_fp: (88) << FP_SHIFT,
-            player_y_fp: (132) << FP_SHIFT,
+            player_x_fp: PLAYFIELD_CENTER_X << FP_SHIFT,
+            player_y_fp: 132 << FP_SHIFT,
             player_bank: 0,
             polarity: Polarity::White,
             polarity_ring_timer: 0,
@@ -269,7 +270,7 @@ impl GameState {
     /// Transitions smoothly to the next chapter in an Arcade Run, preserving score, lives & energy.
     pub fn advance_to_chapter(&mut self, next_chapter: Chapter) {
         self.chapter = next_chapter;
-        self.player_x_fp = 88 << FP_SHIFT;
+        self.player_x_fp = PLAYFIELD_CENTER_X << FP_SHIFT;
         self.player_y_fp = 132 << FP_SHIFT;
         self.player_bank = 0;
         self.invuln_timer = 75;
@@ -1013,13 +1014,13 @@ impl GameState {
                     }
                 }
                 Behavior::MidBossGunship => {
-                    let target_y = 36 << FP_SHIFT;
+                    let target_y = 40 << FP_SHIFT;
                     if e.y_fp < target_y {
                         e.y_fp = (e.y_fp + 240).min(target_y);
                     } else {
                         e.hover_tick = e.hover_tick.wrapping_add(1);
-                        e.x_fp =
-                            (88 << FP_SHIFT) + (sin256((e.hover_tick.wrapping_mul(2)) as u8) * 34);
+                        e.x_fp = (PLAYFIELD_CENTER_X << FP_SHIFT)
+                            + (sin256((e.hover_tick.wrapping_mul(2)) as u8) * 48);
                         if e.fire_timer == 0 {
                             let burst_pol = if (e.phase & 1) == 0 {
                                 Polarity::White
@@ -1044,14 +1045,14 @@ impl GameState {
                     }
                 }
                 Behavior::RivalKarasu => {
-                    let target_y = 34 << FP_SHIFT;
+                    let target_y = 38 << FP_SHIFT;
                     if e.hover_tick == 0 && e.y_fp < target_y {
                         e.y_fp = (e.y_fp + 300).min(target_y);
                     } else {
                         e.hover_tick = e.hover_tick.wrapping_add(1);
                         // Smooth agile horizontal figure-8 dashing starting from dead center!
-                        e.x_fp =
-                            (88 << FP_SHIFT) + (sin256((e.hover_tick.wrapping_mul(2)) as u8) * 54);
+                        e.x_fp = (PLAYFIELD_CENTER_X << FP_SHIFT)
+                            + (sin256((e.hover_tick.wrapping_mul(2)) as u8) * 72);
                         e.y_fp = target_y + (sin256((e.hover_tick.wrapping_mul(4)) as u8) * 10);
                         // Flips its own polarity every 128 frames (bitmask, zero division!)
                         if (e.hover_tick & 127) == 127 {
@@ -1083,12 +1084,13 @@ impl GameState {
                     }
                 }
                 Behavior::BossEbios => {
-                    let target_y = 36 << FP_SHIFT;
+                    let target_y = 42 << FP_SHIFT;
                     if e.y_fp < target_y {
                         e.y_fp = (e.y_fp + 240).min(target_y);
                     } else {
                         e.hover_tick = e.hover_tick.wrapping_add(1);
-                        e.x_fp = (88 << FP_SHIFT) + (sin256(e.hover_tick as u8) * 40);
+                        e.x_fp =
+                            (PLAYFIELD_CENTER_X << FP_SHIFT) + (sin256(e.hover_tick as u8) * 56);
                         let half_hp = e.max_hp >> 1;
                         if e.phase == 0 && e.hp <= half_hp {
                             e.phase = 1;
@@ -1160,12 +1162,13 @@ impl GameState {
                     }
                 }
                 Behavior::BossButsu => {
-                    let target_y = 42 << FP_SHIFT;
+                    let target_y = 46 << FP_SHIFT;
                     if e.y_fp < target_y {
                         e.y_fp = (e.y_fp + 220).min(target_y);
                     } else {
                         e.hover_tick = e.hover_tick.wrapping_add(1);
-                        e.x_fp = (88 << FP_SHIFT) + (sin256(e.hover_tick as u8) * 32);
+                        e.x_fp =
+                            (PLAYFIELD_CENTER_X << FP_SHIFT) + (sin256(e.hover_tick as u8) * 46);
                         let half_hp = e.max_hp >> 1;
                         if e.phase == 0 && e.hp <= half_hp {
                             e.phase = 1;
@@ -1237,13 +1240,14 @@ impl GameState {
                         match e.phase {
                             0 => {
                                 // Phase 1: Sacred geometry alternating horizontal curtain lattices
-                                e.x_fp = (88 << FP_SHIFT) + (sin256(e.hover_tick as u8) * 36);
+                                e.x_fp = (PLAYFIELD_CENTER_X << FP_SHIFT)
+                                    + (sin256(e.hover_tick as u8) * 48);
                                 if e.fire_timer == 0 {
                                     e.polarity = e.polarity.flip();
                                     let pol = e.polarity;
-                                    for dx_px in [-48, -24, 0, 24, 48] {
+                                    for dx_px in [-68, -34, 0, 34, 68] {
                                         self.spawn_bullet(
-                                            (88 + dx_px) << FP_SHIFT,
+                                            (PLAYFIELD_CENTER_X + dx_px) << FP_SHIFT,
                                             e.y_fp + (12 << FP_SHIFT),
                                             64,
                                             320,
@@ -1272,7 +1276,7 @@ impl GameState {
                             }
                             1 => {
                                 // Phase 2: Smoothly glide to center for the 8-arm split-polarity wheel!
-                                let center = 88 << FP_SHIFT;
+                                let center = PLAYFIELD_CENTER_X << FP_SHIFT;
                                 let diff = center - e.x_fp;
                                 e.x_fp += diff.clamp(-320, 320);
                                 if e.fire_timer == 0 {
@@ -1298,8 +1302,8 @@ impl GameState {
                             }
                             _ => {
                                 // Phase 3 (Last Word): Alternating rapid White/Black radial novas!
-                                e.x_fp = (88 << FP_SHIFT)
-                                    + (sin256((e.hover_tick.wrapping_mul(2)) as u8) * 20);
+                                e.x_fp = (PLAYFIELD_CENTER_X << FP_SHIFT)
+                                    + (sin256((e.hover_tick.wrapping_mul(2)) as u8) * 28);
                                 if e.fire_timer == 0 {
                                     e.polarity = e.polarity.flip();
                                     for k in 0..12u8 {
@@ -1617,7 +1621,7 @@ impl GameState {
         if self.lives > 1 {
             self.lives -= 1;
             self.invuln_timer = INVULN_RESPAWN_FRAMES;
-            self.player_x_fp = 88 << FP_SHIFT;
+            self.player_x_fp = PLAYFIELD_CENTER_X << FP_SHIFT;
             self.player_y_fp = 136 << FP_SHIFT;
         } else {
             self.lives = 0;

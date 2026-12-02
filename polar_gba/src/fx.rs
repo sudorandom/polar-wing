@@ -213,7 +213,7 @@ impl FxState {
         self.badge = PopupBadge {
             active: true,
             frame,
-            x: x.clamp(20, 140),
+            x: x.clamp(24, 216),
             y_fp: (y.clamp(22, 130) as i32) << 8,
             timer: 30,
         };
@@ -241,7 +241,7 @@ impl FxState {
         }
         if ev.boss_phase_break {
             self.trigger_shake(9, 2);
-            self.show_badge(tile_ids::BADGE_BREAK, 88, 56);
+            self.show_badge(tile_ids::BADGE_BREAK, 120, 56);
         } else if ev.extend_awarded {
             self.show_badge(tile_ids::BADGE_EXTEND, player_x, player_y - 16);
         } else if ev.max_chain_hit {
@@ -251,7 +251,7 @@ impl FxState {
         } else if ev.energy_full {
             self.show_badge(tile_ids::BADGE_FULL, player_x, player_y - 16);
         } else if ev.chapter_cleared {
-            self.show_badge(tile_ids::BADGE_CLEAR, 88, 64);
+            self.show_badge(tile_ids::BADGE_CLEAR, 120, 64);
         }
     }
 

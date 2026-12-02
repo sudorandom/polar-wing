@@ -2,8 +2,8 @@
 
 use crate::math::FP_SHIFT;
 
-/// Playfield dimensions in pixels (`22x20` tiles on the left side of the 240x160 GBA screen).
-pub const PLAYFIELD_W: i32 = 176;
+/// Playfield dimensions in pixels (full 240x160 GBA screen; top 8 px reserved for slim HUD bar).
+pub const PLAYFIELD_W: i32 = 240;
 pub const PLAYFIELD_H: i32 = 160;
 pub const PLAYFIELD_W_FP: i32 = PLAYFIELD_W << FP_SHIFT;
 pub const PLAYFIELD_H_FP: i32 = PLAYFIELD_H << FP_SHIFT;
@@ -11,11 +11,11 @@ pub const PLAYFIELD_H_FP: i32 = PLAYFIELD_H << FP_SHIFT;
 pub const NUM_CHAPTERS: usize = 3;
 pub const BGM_TRACK_COUNT: u8 = 4;
 
-/// Energy absorbed per homing laser stock (6 absorbed bullets = 1 homing laser).
-pub const ENERGY_PER_STOCK: u8 = 6;
-/// Maximum homing laser stocks (12 simultaneous lasers, matching arcade Ikaruga!).
+/// Energy absorbed per homing laser stock (4 absorbed bullets = 1 homing laser).
+pub const ENERGY_PER_STOCK: u8 = 4;
+/// Maximum homing laser stocks (12 simultaneous lasers).
 pub const MAX_HOMING_STOCKS: u8 = 12;
-pub const MAX_ENERGY: u8 = ENERGY_PER_STOCK * MAX_HOMING_STOCKS; // 72
+pub const MAX_ENERGY: u8 = ENERGY_PER_STOCK * MAX_HOMING_STOCKS; // 48
 
 /// Strict OAM-safe entity pool capacities (total sprites always <= 124 < 128 GBA OAM slots).
 pub const MAX_PLAYER_SHOTS: usize = 12;

@@ -33,9 +33,7 @@ pub const MODAL_CARD: NineSlice = NineSlice {
     br: 18,
 };
 
-pub const TILE_HUD_DIVIDER: usize = 19;
 pub const TILE_DARK_WELL: usize = 20;
-pub const TILE_PLAYFIELD_BORDER: usize = 21;
 pub const TILE_POL_WHITE: usize = 22;
 pub const TILE_POL_BLACK: usize = 23;
 pub const TILE_CHAIN_EMPTY: usize = 24;
@@ -51,8 +49,8 @@ pub const TILE_SOLID_BLACK: usize = 31;
 pub const TILE_GAUGE_WHITE_BASE: usize = 32; // 32..=40 (0..=8 px fill)
 pub const TILE_GAUGE_BLACK_BASE: usize = 41; // 41..=49 (0..=8 px fill)
 pub const TILE_BOSS_HP_BASE: usize = 50; // 50..=58 (0..=8 px fill)
+pub const TILE_GAUGE_GOLD_BASE: usize = 206; // 206..=214 (charged gold-white bar!)
 pub const TILE_STAR: usize = 61;
-pub const TILE_MUSIC_NOTE: usize = 62;
 
 // Chapter 1: IDEAL (Cloudbound Skyway)
 pub const C1_SKY_DEEP: usize = 192;
