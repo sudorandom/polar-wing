@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package polar.v1;
+
+// Per-chapter best score and grade record.
+message ChapterRecord {
+  uint32 best_score = 1;
+  uint32 best_chain = 2;
+  // Rank grade: 0 = none, 1 = C, 2 = B, 3 = A, 4 = S.
+  uint32 best_rank = 3;
+  bool cleared = 4;
+}
+
+// Top-level cartridge save stored as an OmniBuf packet inside GBA SRAM.
+message SaveData {
+  uint32 version = 1;
+  uint32 high_score = 2;
+  uint32 best_chain = 3;
+  uint32 total_runs = 4;
+  uint32 total_kills = 5;
+  uint32 total_absorbed = 6;
+  // Highest unlocked chapter index (0 = Ch1, 1 = Ch2, 2 = Ch3).
+  uint32 unlocked_chapter = 7;
+  // Selected difficulty: 0 = Easy, 1 = Normal, 2 = Hard.
+  uint32 difficulty = 8;
+  uint32 bgm_track = 9;
+  bool bgm_muted = 10;
+  bool sfx_muted = 11;
+  repeated ChapterRecord chapters = 12;
+}

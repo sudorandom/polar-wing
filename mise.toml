@@ -1,0 +1,5 @@
+[tools]
+rust = { version = "nightly-2026-07-25", components = "rust-src,rustfmt,clippy" }
+just = "latest"
+buf = "latest"
+"cargo:agb-gbafix" = "0.25.0"

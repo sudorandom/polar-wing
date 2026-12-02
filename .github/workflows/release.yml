@@ -1,0 +1,72 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish GBA Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: bufbuild/buf-setup-action@v1
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint proto schema
+        run: buf lint
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Run polar_core tests
+        working-directory: polar_core
+        run: cargo test
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-07-25
+          components: rust-src
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: polar_gba
+
+      - name: Build release GBA ELF
+        working-directory: polar_gba
+        run: cargo build --release
+
+      - name: Install agb-gbafix
+        run: cargo +stable install --locked agb-gbafix --version 0.25.0
+
+      - name: Package & verify polar-wing.gba
+        run: |
+          agb-gbafix polar_gba/target/thumbv4t-none-eabi/release/polar_gba \
+            -p -t POLARWING -c APWG -m 01 -o polar-wing.gba
+          python3 tools/verify_rom_header.py polar-wing.gba
+          sha256sum polar-wing.gba > polar-wing.gba.sha256
+          cat polar-wing.gba.sha256
+
+      - name: Create GitHub Release and upload ROM
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" polar-wing.gba polar-wing.gba.sha256 --clobber
+          else
+            gh release create "$TAG" polar-wing.gba polar-wing.gba.sha256 \
+              --title "Polar Wing $TAG" \
+              --generate-notes
+          fi

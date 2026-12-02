@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  proto:
+    name: Protobuf (buf lint & breaking)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: bufbuild/buf-setup-action@v1
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint proto schemas
+        run: buf lint
+
+      - name: Build FileDescriptorSet
+        run: buf build -o /tmp/descriptor.pb
+
+      - name: Check for breaking changes
+        if: github.event_name == 'pull_request'
+        run: buf breaking --against '.git#branch=main'
+
+  core:
+    name: Core Engine (fmt, clippy, tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: polar_core
+
+      - name: Check formatting
+        working-directory: polar_core
+        run: cargo fmt --check
+
+      - name: Run Clippy
+        working-directory: polar_core
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run unit & OmniBuf conformance tests
+        working-directory: polar_core
+        run: cargo test --verbose
+
+  gba:
+    name: GBA ROM (assets, fmt, clippy, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify asset generator & 4bpp palette/WAV constraints
+        run: python3 tools/gen_assets.py
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-07-25
+          components: rust-src, rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: polar_gba
+
+      - name: Check formatting
+        working-directory: polar_gba
+        run: cargo fmt --check
+
+      - name: Run Clippy (thumbv4t-none-eabi)
+        working-directory: polar_gba
+        run: cargo clippy --release -- -D warnings
+
+      - name: Build GBA ELF
+        working-directory: polar_gba
+        run: cargo build --release
+
+      - name: Install agb-gbafix
+        run: cargo +stable install --locked agb-gbafix --version 0.25.0
+
+      - name: Package & verify polar-wing.gba
+        run: |
+          agb-gbafix polar_gba/target/thumbv4t-none-eabi/release/polar_gba \
+            -p -t POLARWING -c APWG -m 01 -o polar-wing.gba
+          python3 tools/verify_rom_header.py polar-wing.gba
+          ls -lh polar-wing.gba
+
+      - name: Upload ROM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: polar-wing-gba
+          path: polar-wing.gba
+          retention-days: 14
