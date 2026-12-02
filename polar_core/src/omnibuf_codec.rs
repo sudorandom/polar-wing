@@ -406,10 +406,12 @@ pub fn decode_save_data(bytes: &[u8]) -> Option<SaveData> {
                     return None;
                 }
                 let count = ar.read_varint()? as usize;
-                for i in 0..count {
+                let mut idx = 0usize;
+                for _ in 0..count {
                     let elem = ar.read_len_slice()?;
-                    if i < NUM_CHAPTERS {
-                        data.chapters[i] = decode_chapter_record(elem)?;
+                    if idx < NUM_CHAPTERS {
+                        data.chapters[idx] = decode_chapter_record(elem)?;
+                        idx += 1;
                     }
                 }
             }

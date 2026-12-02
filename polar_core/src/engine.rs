@@ -1570,13 +1570,13 @@ impl GameState {
 
         // Enemy hull collision (always lethal regardless of polarity)
         if !hit && self.invuln_timer == 0 {
-            for ei in 0..MAX_ENEMIES {
-                if !self.enemies[ei].active {
+            for e in self.enemies.iter() {
+                if !e.active {
                     continue;
                 }
-                let ex = self.enemies[ei].x_fp >> FP_SHIFT;
-                let ey = self.enemies[ei].y_fp >> FP_SHIFT;
-                let r = self.enemies[ei].kind.hitbox_radius() - 2;
+                let ex = e.x_fp >> FP_SHIFT;
+                let ey = e.y_fp >> FP_SHIFT;
+                let r = e.kind.hitbox_radius() - 2;
                 let dx = ex - px;
                 let dy = ey - py;
                 if dx * dx + dy * dy <= r * r {
