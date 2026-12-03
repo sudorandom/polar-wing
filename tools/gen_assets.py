@@ -1341,123 +1341,801 @@ def write_wav(path: str, samples: Sequence[float]) -> None:
         wf.writeframes(bytes(pcm))
 
 
-def render_shmup_track(
-    bpm: float,
-    melody: Sequence[Tuple[int, float]],
-    bass: Sequence[Tuple[int, float]],
-    arp: Sequence[Tuple[List[int], float]],
-    lead_duty: float = 0.25,
-) -> List[float]:
-    sec_per_beat = 60.0 / bpm
-    total_beats = sum(d for _, d in melody)
-    total_samples = int(round(total_beats * sec_per_beat * SAMPLE_RATE))
-    buf = [0.0] * total_samples
+class ShmupLCG:
+    """Deterministic PRNG for crisp arcade drums and cymbals."""
 
-    # 1. Heroic lead pulse synth
-    t_beat = 0.0
-    for midi, dur in melody:
-        start = int(round(t_beat * sec_per_beat * SAMPLE_RATE))
-        end = int(round((t_beat + dur) * sec_per_beat * SAMPLE_RATE))
-        length = end - start
-        if midi > 0 and length > 0:
+    def __init__(self, seed: int = 0x51A7BEEF) -> None:
+        self.state = seed & 0xFFFFFFFF
+
+    def next_float(self) -> float:
+        self.state = (1664525 * self.state + 1013904223) & 0xFFFFFFFF
+        return (self.state / 2147483648.0) - 1.0
+
+
+def one_pole_lowpass(samples: List[float], cutoff_hz: float, circular: bool = True) -> List[float]:
+    rc = 1.0 / (2.0 * math.pi * cutoff_hz)
+    dt = 1.0 / SAMPLE_RATE
+    alpha = dt / (rc + dt)
+    out = [0.0] * len(samples)
+    y = 0.0
+    if circular and samples:
+        warm = min(len(samples), 2048)
+        for i in range(len(samples) - warm, len(samples)):
+            y += alpha * (samples[i] - y)
+    for i, x in enumerate(samples):
+        y += alpha * (x - y)
+        out[i] = y
+    return out
+
+
+class ShmupTrackBuilder:
+    """Band-limited 16-bit arcade shoot-'em-up synthesizer with exact circular wrap."""
+
+    def __init__(self, bpm: float, num_bars: int = 32, seed: int = 0x51A7BEEF) -> None:
+        self.step_samples = int(round((60.0 / bpm / 4.0) * SAMPLE_RATE))
+        self.num_bars = num_bars
+        self.num_steps = num_bars * 16
+        self.total_samples = self.num_steps * self.step_samples
+        self.buf = [0.0] * self.total_samples
+        self.rng = ShmupLCG(seed)
+
+    def add_lead(
+        self,
+        notes: Sequence[Tuple[int, int, int]],
+        style: str = "fm_brass",
+        amp: float = 0.21,
+        echo_steps: int = 3,
+        echo_gain: float = 0.16,
+    ) -> None:
+        """
+        Band-limited arcade synth leads:
+          - 'fm_brass': blazing heroic saw+pulse FM brass with punchy bright attack & vibrato
+          - 'sharp_pulse': cutting 16-bit arcade lead (industrial/urgent)
+          - 'twin': warmer harmonizing partner voice (3rds/6ths)
+        """
+        buf = self.buf
+        total = self.total_samples
+        sr = SAMPLE_RATE
+        step_s = self.step_samples
+        echo_off = echo_steps * step_s
+        sin = math.sin
+        exp = math.exp
+        two_pi = 2.0 * math.pi
+        nyq_limit = sr * 0.44
+
+        for step, dur_steps, midi in notes:
+            if midi <= 0:
+                continue
+            start = (step * step_s) % total
+            dur_sec = dur_steps * step_s / sr
+            rel_sec = 0.09
+            note_len = int((dur_sec + rel_sec) * sr)
+            inv_rel = 1.0 / rel_sec
             freq = note_freq(midi)
+            w1 = two_pi * freq / sr
+            max_h = max(1, min(6, int(nyq_limit / freq)))
             phase = 0.0
-            for i in range(length):
-                idx = start + i
-                if idx >= total_samples:
-                    break
-                t = i / SAMPLE_RATE
-                rel = i / length
-                vib = 1.0 + (0.004 * math.sin(2.0 * math.pi * 6.0 * t) if t > 0.10 else 0.0)
-                phase += (freq * vib) / SAMPLE_RATE
-                env = min(1.0, t / 0.008) * (1.0 - 0.35 * rel)
-                if rel > 0.88:
-                    env *= (1.0 - rel) / 0.12
-                buf[idx] += 0.28 * env * osc_pulse(phase, lead_duty)
-        t_beat += dur
+            for n in range(note_len):
+                t = n / sr
+                att = 1.0 if t >= 0.006 else (t / 0.006)
+                rel = 1.0 if t < dur_sec else max(0.0, 1.0 - (t - dur_sec) * inv_rel)
+                env = att * (0.72 + 0.28 * exp(-t * 4.5)) * rel
+                if env <= 4e-4:
+                    if t > 0.02:
+                        break
+                    continue
+                vib = 1.0 + (0.0055 * sin(two_pi * 6.2 * t) if t > 0.10 else 0.0)
+                phase += w1 * vib
+                br = exp(-t * 9.0)
+                if style == "sharp_pulse":
+                    s = 0.62 * sin(phase)
+                    if max_h >= 2:
+                        s += (0.34 + 0.10 * br) * sin(2.0 * phase)
+                    if max_h >= 3:
+                        s += 0.22 * sin(3.0 * phase)
+                    if max_h >= 4:
+                        s += (0.14 * br + 0.05) * sin(4.0 * phase)
+                    if max_h >= 5:
+                        s += 0.08 * sin(5.0 * phase)
+                elif style == "twin":
+                    s = 0.68 * sin(phase)
+                    if max_h >= 2:
+                        s += 0.26 * sin(2.0 * phase)
+                    if max_h >= 3:
+                        s += 0.15 * sin(3.0 * phase)
+                    if max_h >= 4:
+                        s += 0.06 * sin(4.0 * phase)
+                else:  # fm_brass
+                    s = 0.56 * sin(phase)
+                    if max_h >= 2:
+                        s += (0.32 + 0.12 * br) * sin(2.0 * phase)
+                    if max_h >= 3:
+                        s += (0.20 + 0.10 * br) * sin(3.0 * phase)
+                    if max_h >= 4:
+                        s += (0.12 + 0.08 * br) * sin(4.0 * phase)
+                    if max_h >= 5:
+                        s += 0.07 * sin(5.0 * phase)
+                val = s * env * amp
+                buf[(start + n) % total] += val
+                if echo_gain > 0.0:
+                    buf[(start + echo_off + n) % total] += val * echo_gain
 
-    # 2. Driving 8th-note octave bassline
-    t_beat = 0.0
-    for midi, dur in bass:
-        start = int(round(t_beat * sec_per_beat * SAMPLE_RATE))
-        end = int(round((t_beat + dur) * sec_per_beat * SAMPLE_RATE))
-        length = end - start
-        if midi > 0 and length > 0:
+    def add_bass(self, notes: Sequence[Tuple[int, int, int]], amp: float = 0.23) -> None:
+        """Punchy band-limited FM/saw arcade octave bass."""
+        buf = self.buf
+        total = self.total_samples
+        sr = SAMPLE_RATE
+        step_s = self.step_samples
+        sin = math.sin
+        exp = math.exp
+        two_pi = 2.0 * math.pi
+        for step, dur_steps, midi in notes:
+            if midi <= 0:
+                continue
+            start = (step * step_s) % total
+            dur_sec = dur_steps * step_s / sr
+            rel_sec = 0.045
+            note_len = int((dur_sec + rel_sec) * sr)
+            inv_rel = 1.0 / rel_sec
             freq = note_freq(midi)
-            phase = 0.0
-            for i in range(length):
-                idx = start + i
-                if idx >= total_samples:
-                    break
-                t = i / SAMPLE_RATE
-                rel = i / length
-                phase += freq / SAMPLE_RATE
-                env = min(1.0, t / 0.005) * max(0.25, 1.0 - 0.65 * rel)
-                if rel > 0.85:
-                    env *= (1.0 - rel) / 0.15
-                buf[idx] += 0.26 * env * (0.65 * osc_saw(phase) + 0.35 * osc_triangle(phase))
-        t_beat += dur
+            w1 = two_pi * freq / sr
+            w2, w3, w4 = 2.0 * w1, 3.0 * w1, 4.0 * w1
+            for n in range(note_len):
+                t = n / sr
+                att = 1.0 if t >= 0.004 else (t / 0.004)
+                rel = 1.0 if t < dur_sec else max(0.0, 1.0 - (t - dur_sec) * inv_rel)
+                env = att * (0.42 + 0.58 * exp(-t * 8.0)) * rel
+                if env <= 4e-4:
+                    if t > 0.02:
+                        break
+                    continue
+                bite = exp(-t * 16.0)
+                s = (
+                    0.66 * sin(w1 * n)
+                    + (0.28 + 0.14 * bite) * sin(w2 * n)
+                    + (0.14 + 0.10 * bite) * sin(w3 * n)
+                    + (0.09 * bite) * sin(w4 * n)
+                )
+                buf[(start + n) % total] += s * env * amp
 
-    # 3. Crisp 16th-note arcade chiptune arpeggio
-    t_beat = 0.0
-    step_beats = 0.25
-    for chord, dur in arp:
-        steps = max(1, int(round(dur / step_beats)))
-        for s in range(steps):
-            sb = t_beat + s * step_beats
-            start = int(round(sb * sec_per_beat * SAMPLE_RATE))
-            end = int(round((sb + step_beats) * sec_per_beat * SAMPLE_RATE))
-            length = end - start
-            midi = chord[s % len(chord)]
-            freq = note_freq(midi)
-            phase = 0.0
-            for i in range(length):
-                idx = start + i
-                if idx >= total_samples:
-                    break
-                rel = i / max(1, length)
-                phase += freq / SAMPLE_RATE
-                env = (1.0 - rel) ** 1.3
-                buf[idx] += 0.14 * env * osc_triangle(phase)
-        t_beat += dur
+    def add_arp(
+        self,
+        segments: Sequence[Tuple[int, int, Sequence[int]]],
+        amp: float = 0.088,
+        step_inc: int = 1,
+    ) -> None:
+        """Crisp 16th-note chiptune arpeggio bed."""
+        buf = self.buf
+        total = self.total_samples
+        sr = SAMPLE_RATE
+        step_s = self.step_samples
+        sin = math.sin
+        exp = math.exp
+        two_pi = 2.0 * math.pi
+        note_len = int(step_inc * step_s * 1.15)
+        for start_step, dur_steps, chord in segments:
+            if not chord:
+                continue
+            count = dur_steps // step_inc
+            for k in range(count):
+                midi = chord[k % len(chord)]
+                if midi <= 0:
+                    continue
+                start = ((start_step + k * step_inc) * step_s) % total
+                freq = note_freq(midi)
+                w1 = two_pi * freq / sr
+                w2 = 2.0 * w1
+                for n in range(note_len):
+                    t = n / sr
+                    env = (1.0 if t >= 0.002 else (t / 0.002)) * exp(-t * 15.0)
+                    if env <= 5e-4:
+                        if t > 0.01:
+                            break
+                        continue
+                    s = 0.78 * sin(w1 * n) + 0.24 * sin(w2 * n)
+                    buf[(start + n) % total] += s * env * amp
 
-    # 4. Crisp synthesized arcade kick & snare pulse on the beat
-    num_half_beats = int(round(total_beats * 2.0))
-    noise_seed = 0x51A7_BEEF
-    for hb in range(num_half_beats):
-        start = int(round(hb * 0.5 * sec_per_beat * SAMPLE_RATE))
-        is_kick = (hb % 2 == 0)
-        is_snare = (hb % 4 == 2)
-        if is_kick:
-            dur_s = int(0.065 * SAMPLE_RATE)
-            phase = 0.0
-            for i in range(dur_s):
-                idx = start + i
-                if idx >= total_samples:
-                    break
-                rel = i / dur_s
-                f = 135.0 * ((1.0 - rel) ** 2.2) + 42.0
-                phase += f / SAMPLE_RATE
-                buf[idx] += 0.22 * (1.0 - rel) * osc_sine(phase)
-        if is_snare:
-            dur_s = int(0.055 * SAMPLE_RATE)
-            for i in range(dur_s):
-                idx = start + i
-                if idx >= total_samples:
-                    break
-                noise_seed = (noise_seed * 1664525 + 1013904223) & 0xFFFFFFFF
-                n = ((noise_seed >> 16) / 32768.0) - 1.0
-                rel = i / dur_s
-                buf[idx] += 0.12 * ((1.0 - rel) ** 1.8) * n
+    def add_pad(self, pads: Sequence[Tuple[int, int, Sequence[int]]], amp: float = 0.056) -> None:
+        """Heroic synth-strings/brass pad for bridges & climaxes."""
+        buf = self.buf
+        total = self.total_samples
+        sr = SAMPLE_RATE
+        step_s = self.step_samples
+        sin = math.sin
+        two_pi = 2.0 * math.pi
+        for step, dur_steps, notes in pads:
+            start = (step * step_s) % total
+            dur_sec = dur_steps * step_s / sr
+            rel_sec = 0.22
+            note_len = int((dur_sec + rel_sec) * sr)
+            inv_rel = 1.0 / rel_sec
+            amp_v = amp / math.sqrt(max(1.0, len(notes) / 3.0))
+            for midi in notes:
+                freq = note_freq(midi)
+                w1 = two_pi * freq / sr
+                w2, w3 = 2.0 * w1, 3.0 * w1
+                for n in range(note_len):
+                    t = n / sr
+                    att = 1.0 if t >= 0.075 else (t / 0.075)
+                    rel = 1.0 if t < dur_sec else max(0.0, 1.0 - (t - dur_sec) * inv_rel)
+                    env = att * rel
+                    if env <= 4e-4:
+                        continue
+                    s = 0.70 * sin(w1 * n) + 0.22 * sin(w2 * n) + 0.08 * sin(w3 * n)
+                    buf[(start + n) % total] += s * env * amp_v
 
-    # Seamless micro-fade at loop edges
-    fade = min(64, total_samples // 16)
-    for i in range(fade):
-        w = i / fade
-        buf[i] *= w
-        buf[total_samples - 1 - i] *= w
-    return buf
+    def add_drums(
+        self,
+        kicks: Sequence[Tuple[int, float]],
+        snares: Sequence[Tuple[int, float]],
+        hats: Sequence[Tuple[int, float, bool]],
+        crashes: Sequence[int],
+    ) -> None:
+        buf = self.buf
+        total = self.total_samples
+        sr = SAMPLE_RATE
+        step_s = self.step_samples
+        rng = self.rng
 
+        # Punchy tight arcade kick
+        klen = int(0.085 * sr)
+        kwave = []
+        ph = 0.0
+        for n in range(klen):
+            t = n / sr
+            f = 44.0 + 115.0 * math.exp(-t * 48.0)
+            ph += 2.0 * math.pi * f / sr
+            env = min(1.0, t / 0.002) * math.exp(-t * 28.0)
+            kwave.append(math.sin(ph) * env * 0.25)
+        for st, g in kicks:
+            base = (st * step_s) % total
+            for n, v in enumerate(kwave):
+                buf[(base + n) % total] += v * g
+
+        # Crispy arcade snare (punchy body + band-limited noise burst)
+        slen = int(0.082 * sr)
+        for st, g in snares:
+            base = (st * step_s) % total
+            lp = 0.0
+            for n in range(slen):
+                t = n / sr
+                nz = rng.next_float()
+                lp += 0.48 * (nz - lp)
+                body = math.sin(2.0 * math.pi * (215.0 - 55.0 * min(1.0, t * 25.0)) * t) * math.exp(-t * 52.0)
+                env = min(1.0, t / 0.0015) * math.exp(-t * 36.0)
+                buf[(base + n) % total] += (lp * 0.145 + body * 0.105) * env * g
+
+        # Closed & open hi-hats
+        for st, g, is_open in hats:
+            base = (st * step_s) % total
+            hlen = int((0.085 if is_open else 0.026) * sr)
+            decay = 24.0 if is_open else 115.0
+            prev = 0.0
+            for n in range(hlen):
+                t = n / sr
+                w = rng.next_float()
+                hp = w - 0.78 * prev
+                prev = w
+                env = min(1.0, t / 0.0015) * math.exp(-t * decay)
+                buf[(base + n) % total] += hp * env * 0.045 * g
+
+        # Metallic crash cymbal on section downbeats
+        clen = int(0.42 * sr)
+        for st in crashes:
+            base = (st * step_s) % total
+            prev = 0.0
+            for n in range(clen):
+                t = n / sr
+                w = rng.next_float()
+                hp = w - 0.70 * prev
+                prev = w
+                shimmer = 0.18 * math.sin(2.0 * math.pi * 3870.0 * t) + 0.14 * math.sin(2.0 * math.pi * 5420.0 * t)
+                env = min(1.0, t / 0.004) * math.exp(-t * 7.2)
+                buf[(base + n) % total] += (hp + shimmer) * env * 0.068
+
+    def master(self, cutoff_hz: float = 5400.0) -> List[float]:
+        buf = one_pole_lowpass(self.buf, cutoff_hz=cutoff_hz, circular=True)
+        buf = [math.tanh(x * 1.18) for x in buf]
+        peak = max(abs(x) for x in buf) or 1.0
+        scale = 0.88 / peak
+        return [x * scale for x in buf]
+
+
+def _make_oct_bass(bar_specs: Sequence[Tuple[int, int, int]]) -> List[Tuple[int, int, int]]:
+    """Build energetic 8th-note octave bass from (bar_idx, root1, root2) where root1=first 2 beats, root2=last 2 beats."""
+    out: List[Tuple[int, int, int]] = []
+    for b, r1, r2 in bar_specs:
+        base = b * 16
+        out += [
+            (base + 0, 2, r1), (base + 2, 2, r1 + 12),
+            (base + 4, 2, r1), (base + 6, 2, r1 + 12),
+            (base + 8, 2, r2), (base + 10, 2, r2 + 12),
+            (base + 12, 2, r2), (base + 14, 2, r2 + 7),
+        ]
+    return out
+
+
+def _standard_shmup_drums(num_bars: int = 32, intense_boss: bool = False):
+    """Build dynamic 4-section arcade shmup drums: A -> A' (fills) -> B (half-time -> roll) -> C (full climax)."""
+    kicks: List[Tuple[int, float]] = []
+    snares: List[Tuple[int, float]] = []
+    hats: List[Tuple[int, float, bool]] = []
+    crashes: List[int] = [0, 8 * 16, 16 * 16, 24 * 16]
+
+    for b in range(num_bars):
+        base = b * 16
+        if 16 <= b < 20:
+            # B1: dramatic atmospheric half-time!
+            kicks += [(base + 0, 1.0), (base + 10, 0.85)]
+            snares += [(base + 8, 1.0)]
+            for o in range(0, 16, 2):
+                hats.append((base + o, 0.75 if o % 4 == 0 else 0.50, o == 14))
+        elif 20 <= b < 24:
+            # B2: escalating driving build -> snare roll crescendo on bar 23!
+            kicks += [(base + 0, 1.0), (base + 6, 0.85), (base + 8, 1.0), (base + 14, 0.85)]
+            snares += [(base + 4, 1.0), (base + 12, 1.0)]
+            if b == 22:
+                snares += [(base + 14, 0.70), (base + 15, 0.80)]
+            if b == 23:
+                for o in range(8, 16):
+                    snares.append((base + o, 0.55 + 0.06 * (o - 8)))
+                kicks += [(base + 10, 0.90), (base + 12, 0.95)]
+            for o in range(0, 16, 2):
+                hats.append((base + o, 0.95 if o % 4 == 0 else 0.65, o == 14))
+        else:
+            # A (0-7), A' (8-15), C (24-31)
+            in_climax = b >= 24
+            in_ap = 8 <= b < 16
+            if intense_boss or in_climax:
+                k_offs = (0, 2, 6, 8, 10, 14) if (b % 2 == 1) else (0, 6, 8, 10)
+            elif in_ap:
+                k_offs = (0, 6, 8, 14) if (b % 2 == 1) else (0, 8, 10)
+            else:
+                k_offs = (0, 8, 10) if (b % 2 == 0) else (0, 6, 8)
+            for o in k_offs:
+                kicks.append((base + o, 1.0))
+            snares += [(base + 4, 1.0), (base + 12, 1.0)]
+            # Section transition fills
+            if b in (7, 15, 31):
+                snares += [(base + 10, 0.70), (base + 13, 0.72), (base + 14, 0.85), (base + 15, 1.0)]
+            elif b in (3, 11, 27):
+                snares.append((base + 14, 0.68))
+            # Hats: 8ths in A, driving 16ths in A' & C
+            step_h = 1 if (in_climax or intense_boss) else 2
+            for o in range(0, 16, step_h):
+                is_op = (o == 14 and b % 2 == 0)
+                g = 1.0 if (o % 4 == 0) else (0.72 if o % 2 == 0 else 0.45)
+                hats.append((base + o, g, is_op))
+    return kicks, snares, hats, crashes
+
+
+def generate_bgm_ideal() -> List[float]:
+    """
+    Track 0 ("IDEAL" / bgm_ideal.wav): Ch. 1 — 32-bar heroic D-minor aerial anthem (~55.7s at 138 BPM).
+      A  (bars  0-7):  Soaring D-minor sortie motif
+      A' (bars  8-15): Intensified reprise with twin-lead 3rds/6ths harmony & double-kick fills
+      B  (bars 16-23): Expansive Bb-major/F-major sky-break bridge -> soaring snare crescendo
+      C  (bars 24-31): Full-throttle high-octave aerial climax with blazing twin leads
+    """
+    tb = ShmupTrackBuilder(bpm=138.0, num_bars=32, seed=0x1DEA_0001)
+
+    Dm = [62, 65, 69, 74]
+    Bb = [58, 62, 65, 70]
+    C  = [60, 64, 67, 72]
+    F  = [65, 69, 72, 77]
+    A  = [57, 61, 64, 69]
+    Gm = [55, 58, 62, 67]
+    Am = [57, 60, 64, 69]
+
+    bass_specs = [
+        # A (0-7)
+        (0, 50, 50), (1, 46, 48), (2, 53, 48), (3, 46, 45),
+        (4, 50, 53), (5, 46, 48), (6, 43, 48), (7, 45, 50),
+        # A' (8-15)
+        (8, 50, 50), (9, 46, 48), (10, 53, 48), (11, 46, 45),
+        (12, 50, 53), (13, 46, 48), (14, 43, 45), (15, 50, 48),
+        # B (16-23): soaring Bb -> C -> Dm -> F -> Gm -> Am -> Bb -> A7
+        (16, 46, 46), (17, 48, 48), (18, 50, 50), (19, 53, 53),
+        (20, 43, 43), (21, 45, 45), (22, 46, 46), (23, 45, 45),
+        # C (24-31): full-throttle climax
+        (24, 50, 50), (25, 46, 46), (26, 48, 48), (27, 53, 53),
+        (28, 43, 43), (29, 50, 50), (30, 46, 45), (31, 50, 45),
+    ]
+    tb.add_bass(_make_oct_bass(bass_specs), amp=0.225)
+
+    # 16th-note arcade arpeggios
+    arp_bars = [
+        (0, Dm, Dm), (1, Bb, C), (2, F, C), (3, Bb, A),
+        (4, Dm, F), (5, Bb, C), (6, Gm, C), (7, A, Dm),
+        (8, Dm, Dm), (9, Bb, C), (10, F, C), (11, Bb, A),
+        (12, Dm, F), (13, Bb, C), (14, Gm, A), (15, Dm, C),
+        (16, Bb, Bb), (17, C, C), (18, Dm, Dm), (19, F, F),
+        (20, Gm, Gm), (21, Am, Am), (22, Bb, Bb), (23, A, A),
+        (24, Dm, Dm), (25, Bb, Bb), (26, C, C), (27, F, F),
+        (28, Gm, Gm), (29, Dm, Dm), (30, Bb, A), (31, Dm, A),
+    ]
+    arp_segs = []
+    for b, c1, c2 in arp_bars:
+        if 16 <= b < 20:
+            arp_segs += [(b * 16, 16, c1)]  # slower 8th shimmer in B1
+        else:
+            arp_segs += [(b * 16, 8, c1), (b * 16 + 8, 8, c2)]
+    tb.add_arp([s for s in arp_segs if s[0] < 16 * 16 or s[0] >= 20 * 16], amp=0.082, step_inc=1)
+    tb.add_arp([s for s in arp_segs if 16 * 16 <= s[0] < 20 * 16], amp=0.072, step_inc=2)
+
+    # Lush heroic synth-strings pad in B & C
+    pads = [(b * 16, 16, arp_bars[b][1][:3]) for b in range(16, 32)]
+    tb.add_pad(pads, amp=0.056)
+
+    # Main FM-Brass Heroic Lead (32 bars)
+    mel = [
+        # A (0-7)
+        (0, 4, 74), (4, 2, 77), (6, 2, 81), (8, 6, 86), (14, 2, 84),
+        (16, 4, 81), (20, 2, 79), (22, 2, 77), (24, 6, 76), (30, 2, 74),
+        (32, 4, 77), (36, 2, 81), (38, 2, 84), (40, 6, 88), (46, 2, 86),
+        (48, 2, 84), (50, 2, 81), (52, 2, 79), (54, 2, 77), (56, 8, 76),
+        (64, 2, 74), (66, 2, 76), (68, 2, 77), (70, 2, 81), (72, 4, 86), (76, 4, 88),
+        (80, 4, 89), (84, 2, 88), (86, 2, 86), (88, 4, 84), (92, 4, 81),
+        (96, 2, 79), (98, 2, 81), (100, 4, 82), (104, 2, 81), (106, 2, 79), (108, 4, 77),
+        (112, 4, 76), (116, 2, 79), (118, 2, 76), (120, 8, 74),
+        # A' (8-15): heightened heroic answer
+        (128, 4, 74), (132, 2, 77), (134, 2, 81), (136, 4, 86), (140, 2, 88), (142, 2, 86),
+        (144, 4, 82), (148, 2, 81), (150, 2, 79), (152, 6, 84), (158, 2, 81),
+        (160, 4, 84), (164, 2, 86), (166, 2, 88), (168, 6, 91), (174, 2, 88),
+        (176, 2, 86), (178, 2, 84), (180, 2, 82), (182, 2, 81), (184, 8, 85),
+        (192, 2, 86), (194, 2, 84), (196, 2, 81), (198, 2, 86), (200, 4, 89), (204, 4, 88),
+        (208, 4, 86), (212, 2, 84), (214, 2, 82), (216, 4, 84), (220, 4, 81),
+        (224, 2, 79), (226, 2, 82), (228, 4, 86), (232, 4, 85), (236, 4, 81),
+        (240, 6, 86), (246, 2, 84), (248, 4, 81), (252, 4, 79),
+        # B (16-23): sweeping sky-break bridge!
+        (256, 6, 82), (262, 2, 81), (264, 4, 77), (268, 4, 82),
+        (272, 6, 84), (278, 2, 81), (280, 8, 79),
+        (288, 6, 86), (294, 2, 84), (296, 4, 81), (300, 4, 86),
+        (304, 8, 88), (312, 8, 84),
+        (320, 4, 82), (324, 2, 81), (326, 2, 79), (328, 4, 82), (332, 4, 86),
+        (336, 6, 84), (342, 2, 81), (344, 8, 79),
+        (352, 4, 82), (356, 4, 86), (360, 4, 89), (364, 4, 86),
+        (368, 6, 88), (374, 2, 85), (376, 4, 81), (380, 4, 85),
+        # C (24-31): blazing high-octave aerial climax!
+        (384, 4, 86), (388, 2, 88), (390, 2, 89), (392, 6, 93), (398, 2, 91),
+        (400, 4, 89), (404, 2, 86), (406, 2, 82), (408, 6, 86), (414, 2, 84),
+        (416, 4, 84), (420, 2, 86), (422, 2, 88), (424, 6, 91), (430, 2, 88),
+        (432, 4, 89), (436, 2, 88), (438, 2, 86), (440, 8, 84),
+        (448, 2, 86), (450, 2, 82), (452, 4, 79), (456, 4, 82), (460, 4, 86),
+        (464, 4, 89), (468, 2, 88), (470, 2, 86), (472, 4, 81), (476, 4, 86),
+        (480, 4, 82), (484, 4, 86), (488, 4, 85), (492, 4, 88),
+        (496, 8, 86), (504, 4, 81), (508, 4, 85),
+    ]
+    tb.add_lead(mel, style="fm_brass", amp=0.205, echo_steps=3, echo_gain=0.16)
+
+    # Twin-lead heroic harmony in A' & C
+    twin = [
+        (136, 6, 81), (144, 6, 77), (152, 6, 79), (168, 6, 84), (184, 8, 81),
+        (200, 4, 84), (204, 4, 81), (208, 6, 82), (216, 6, 79), (232, 8, 81), (240, 8, 81),
+        (384, 4, 81), (392, 6, 86), (400, 6, 82), (408, 6, 82), (416, 4, 79), (424, 6, 84),
+        (432, 6, 84), (440, 8, 81), (448, 8, 79), (464, 8, 81), (480, 8, 77), (488, 8, 81), (496, 8, 81),
+    ]
+    tb.add_lead(twin, style="twin", amp=0.105, echo_steps=0, echo_gain=0.0)
+
+    tb.add_drums(*_standard_shmup_drums(32, intense_boss=False))
+    return tb.master(cutoff_hz=5400.0)
+
+
+def generate_bgm_trial() -> List[float]:
+    """
+    Track 1 ("TRIAL" / bgm_trial.wav): Ch. 2 — 32-bar A-minor industrial assault (~53.3s at 144 BPM).
+      A  (bars  0-7):  Relentless syncopated A-minor machine riff
+      A' (bars  8-15): Counter-stab twin lead & busier octave bass drive
+      B  (bars 16-23): Dark foundry half-time breakdown -> menacing E7 snare roll
+      C  (bars 24-31): Overdrive industrial climax at full double-kick throttle
+    """
+    tb = ShmupTrackBuilder(bpm=144.0, num_bars=32, seed=0x781A_0002)
+
+    Am = [57, 60, 64, 69]
+    G  = [55, 59, 62, 67]
+    Em = [52, 55, 59, 64]
+    F  = [53, 57, 60, 65]
+    C  = [60, 64, 67, 72]
+    E  = [52, 56, 59, 64]
+    Dm = [50, 57, 60, 65]
+
+    bass_specs = [
+        # A (0-7)
+        (0, 45, 43), (1, 40, 45), (2, 41, 43), (3, 45, 45),
+        (4, 48, 45), (5, 43, 40), (6, 41, 45), (7, 40, 45),
+        # A' (8-15)
+        (8, 45, 43), (9, 40, 45), (10, 41, 43), (11, 48, 40),
+        (12, 45, 43), (13, 41, 38), (14, 40, 40), (15, 45, 43),
+        # B (16-23): F -> G -> Em -> Am -> Dm -> F -> Dm -> E7
+        (16, 41, 41), (17, 43, 43), (18, 40, 40), (19, 45, 45),
+        (20, 38, 38), (21, 41, 41), (22, 38, 41), (23, 40, 40),
+        # C (24-31): overdrive climax
+        (24, 45, 45), (25, 41, 41), (26, 43, 43), (27, 48, 48),
+        (28, 38, 38), (29, 45, 45), (30, 41, 40), (31, 45, 40),
+    ]
+    tb.add_bass(_make_oct_bass(bass_specs), amp=0.23)
+
+    arp_bars = [
+        (0, Am, G), (1, Em, Am), (2, F, G), (3, Am, Am),
+        (4, C, Am), (5, G, E), (6, F, Am), (7, E, Am),
+        (8, Am, G), (9, Em, Am), (10, F, G), (11, C, E),
+        (12, Am, G), (13, F, Dm), (14, E, E), (15, Am, G),
+        (16, F, F), (17, G, G), (18, Em, Em), (19, Am, Am),
+        (20, Dm, Dm), (21, F, F), (22, Dm, F), (23, E, E),
+        (24, Am, Am), (25, F, F), (26, G, G), (27, C, C),
+        (28, Dm, Dm), (29, Am, Am), (30, F, E), (31, Am, E),
+    ]
+    arp_segs = []
+    for b, c1, c2 in arp_bars:
+        arp_segs += [(b * 16, 8, c1), (b * 16 + 8, 8, c2)]
+    tb.add_arp([s for s in arp_segs if s[0] < 16 * 16 or s[0] >= 20 * 16], amp=0.082, step_inc=1)
+    tb.add_arp([s for s in arp_segs if 16 * 16 <= s[0] < 20 * 16], amp=0.068, step_inc=2)
+
+    pads = [(b * 16, 16, arp_bars[b][1][:3]) for b in range(16, 32)]
+    tb.add_pad(pads, amp=0.056)
+
+    # Cutting Sharp-Pulse Industrial Lead (32 bars)
+    mel = [
+        # A (0-7)
+        (0, 2, 81), (4, 2, 81), (6, 2, 84), (8, 4, 83), (12, 4, 79),
+        (16, 2, 76), (18, 2, 79), (20, 4, 81), (24, 6, 76),
+        (32, 2, 77), (34, 2, 81), (36, 2, 84), (38, 2, 88), (40, 4, 86), (44, 4, 83),
+        (48, 2, 81), (50, 2, 79), (52, 2, 76), (54, 2, 79), (56, 8, 81),
+        (64, 2, 88), (66, 2, 86), (68, 2, 84), (70, 2, 83), (72, 4, 81), (76, 4, 84),
+        (80, 2, 83), (82, 2, 81), (84, 2, 79), (86, 2, 76), (88, 6, 80),
+        (96, 4, 77), (100, 4, 79), (104, 2, 81), (106, 2, 83), (108, 4, 84),
+        (112, 4, 83), (116, 4, 80), (120, 8, 81),
+        # A' (8-15): aggressive rhythmic escalation
+        (128, 2, 81), (132, 2, 84), (134, 2, 88), (136, 4, 86), (140, 4, 83),
+        (144, 2, 79), (146, 2, 83), (148, 4, 84), (152, 6, 81),
+        (160, 2, 81), (162, 2, 84), (164, 2, 86), (166, 2, 88), (168, 4, 91), (172, 4, 86),
+        (176, 4, 88), (180, 4, 84), (184, 8, 83),
+        (192, 2, 88), (194, 2, 91), (196, 2, 88), (198, 2, 84), (200, 4, 86), (204, 4, 83),
+        (208, 2, 84), (210, 2, 81), (212, 4, 77), (216, 4, 81), (220, 4, 86),
+        (224, 4, 83), (228, 4, 80), (232, 4, 83), (236, 4, 88),
+        (240, 6, 81), (246, 2, 84), (248, 4, 83), (252, 4, 79),
+        # B (16-23): menacing foundry half-time bridge
+        (256, 6, 81), (262, 2, 84), (264, 8, 89),
+        (272, 6, 86), (278, 2, 83), (280, 8, 79),
+        (288, 6, 83), (294, 2, 86), (296, 8, 88),
+        (304, 6, 84), (310, 2, 81), (312, 8, 84),
+        (320, 4, 86), (324, 2, 84), (326, 2, 81), (328, 4, 86), (332, 4, 89),
+        (336, 6, 88), (342, 2, 84), (344, 8, 81),
+        (352, 4, 86), (356, 4, 84), (360, 4, 81), (364, 4, 84),
+        (368, 4, 83), (372, 4, 80), (376, 4, 83), (380, 4, 88),
+        # C (24-31): full overdrive foundry climax
+        (384, 2, 93), (388, 2, 93), (390, 2, 91), (392, 4, 88), (396, 4, 84),
+        (400, 2, 89), (402, 2, 88), (404, 4, 84), (408, 6, 81),
+        (416, 2, 86), (418, 2, 88), (420, 4, 91), (424, 4, 88), (428, 4, 86),
+        (432, 4, 88), (436, 2, 86), (438, 2, 84), (440, 8, 88),
+        (448, 2, 86), (450, 2, 89), (452, 4, 93), (456, 4, 89), (460, 4, 86),
+        (464, 4, 88), (468, 2, 86), (470, 2, 84), (472, 8, 81),
+        (480, 4, 84), (484, 4, 81), (488, 4, 83), (492, 4, 80),
+        (496, 8, 81), (504, 4, 83), (508, 4, 80),
+    ]
+    tb.add_lead(mel, style="sharp_pulse", amp=0.20, echo_steps=3, echo_gain=0.15)
+
+    twin = [
+        (136, 4, 83), (140, 4, 79), (152, 6, 76), (168, 6, 86), (184, 8, 80),
+        (192, 8, 84), (208, 8, 77), (224, 8, 80), (240, 8, 76),
+        (384, 8, 84), (400, 8, 81), (416, 8, 83), (432, 8, 84),
+        (448, 8, 81), (464, 8, 84), (480, 8, 80), (496, 8, 76),
+    ]
+    tb.add_lead(twin, style="twin", amp=0.105, echo_steps=0, echo_gain=0.0)
+
+    tb.add_drums(*_standard_shmup_drums(32, intense_boss=False))
+    return tb.master(cutoff_hz=5500.0)
+
+
+def generate_bgm_faith() -> List[float]:
+    """
+    Track 2 ("FAITH" / bgm_faith.wav): Ch. 3 — 32-bar transcendent E-minor climax (~51.9s at 148 BPM).
+      A  (bars  0-7):  Urgent soaring E-minor cosmic assault
+      A' (bars  8-15): Luminous twin-lead counterpoint & octave climbs
+      B  (bars 16-23): Radiant G-major orbital sanctuary bridge -> dramatic B7 surge
+      C  (bars 24-31): Breathtaking final-stage twin-lead peak
+    """
+    tb = ShmupTrackBuilder(bpm=148.0, num_bars=32, seed=0xFA17_0003)
+
+    Em = [64, 67, 71, 76]
+    C  = [60, 64, 67, 72]
+    B  = [59, 63, 66, 71]
+    G  = [67, 71, 74, 79]
+    D  = [62, 66, 69, 74]
+    Am = [57, 60, 64, 69]
+
+    bass_specs = [
+        # A (0-7)
+        (0, 52, 50), (1, 48, 47), (2, 52, 55), (3, 50, 47),
+        (4, 48, 52), (5, 45, 47), (6, 48, 52), (7, 47, 52),
+        # A' (8-15)
+        (8, 52, 50), (9, 48, 47), (10, 52, 55), (11, 50, 47),
+        (12, 48, 50), (13, 52, 45), (14, 48, 47), (15, 52, 50),
+        # B (16-23): radiant C -> D -> G -> Em -> Am -> D -> C -> B7
+        (16, 48, 48), (17, 50, 50), (18, 43, 43), (19, 52, 52),
+        (20, 45, 45), (21, 50, 50), (22, 48, 48), (23, 47, 47),
+        # C (24-31): transcendent peak
+        (24, 52, 52), (25, 48, 48), (26, 50, 50), (27, 43, 43),
+        (28, 45, 45), (29, 52, 52), (30, 48, 47), (31, 52, 47),
+    ]
+    tb.add_bass(_make_oct_bass(bass_specs), amp=0.225)
+
+    arp_bars = [
+        (0, Em, Em), (1, C, B), (2, Em, G), (3, D, B),
+        (4, C, Em), (5, Am, B), (6, C, Em), (7, B, Em),
+        (8, Em, Em), (9, C, B), (10, Em, G), (11, D, B),
+        (12, C, D), (13, Em, Am), (14, C, B), (15, Em, D),
+        (16, C, C), (17, D, D), (18, G, G), (19, Em, Em),
+        (20, Am, Am), (21, D, D), (22, C, C), (23, B, B),
+        (24, Em, Em), (25, C, C), (26, D, D), (27, G, G),
+        (28, Am, Am), (29, Em, Em), (30, C, B), (31, Em, B),
+    ]
+    arp_segs = []
+    for b, c1, c2 in arp_bars:
+        arp_segs += [(b * 16, 8, c1), (b * 16 + 8, 8, c2)]
+    tb.add_arp([s for s in arp_segs if s[0] < 16 * 16 or s[0] >= 20 * 16], amp=0.082, step_inc=1)
+    tb.add_arp([s for s in arp_segs if 16 * 16 <= s[0] < 20 * 16], amp=0.072, step_inc=2)
+
+    pads = [(b * 16, 16, arp_bars[b][1][:3]) for b in range(16, 32)]
+    tb.add_pad(pads, amp=0.060)
+
+    # Soaring Transcendent FM-Brass Lead (32 bars)
+    mel = [
+        # A (0-7)
+        (0, 2, 76), (2, 2, 79), (4, 4, 83), (8, 4, 88), (12, 2, 86), (14, 2, 83),
+        (16, 4, 84), (20, 2, 83), (22, 2, 81), (24, 6, 79), (30, 2, 78),
+        (32, 2, 76), (34, 2, 79), (36, 2, 83), (38, 2, 86), (40, 6, 91), (46, 2, 88),
+        (48, 4, 86), (52, 2, 83), (54, 2, 81), (56, 8, 83),
+        (64, 4, 88), (68, 2, 86), (70, 2, 84), (72, 4, 83), (76, 4, 79),
+        (80, 2, 81), (82, 2, 83), (84, 4, 84), (88, 4, 83), (92, 4, 78),
+        (96, 2, 79), (98, 2, 81), (100, 2, 83), (102, 2, 86), (104, 4, 88), (108, 4, 86),
+        (112, 2, 83), (114, 2, 81), (116, 4, 78), (120, 8, 76),
+        # A' (8-15): elevated soaring variation
+        (128, 2, 76), (130, 2, 79), (132, 4, 83), (136, 4, 88), (140, 2, 90), (142, 2, 88),
+        (144, 4, 84), (148, 2, 83), (150, 2, 81), (152, 6, 87), (158, 2, 83),
+        (160, 2, 83), (162, 2, 86), (164, 2, 88), (166, 2, 91), (168, 6, 95), (174, 2, 91),
+        (176, 4, 90), (180, 2, 88), (182, 2, 86), (184, 8, 87),
+        (192, 4, 88), (196, 2, 86), (198, 2, 84), (200, 4, 86), (204, 4, 90),
+        (208, 4, 91), (212, 2, 88), (214, 2, 86), (216, 4, 84), (220, 4, 81),
+        (224, 4, 84), (228, 4, 83), (232, 4, 87), (236, 4, 83),
+        (240, 8, 88), (248, 4, 86), (252, 4, 83),
+        # B (16-23): radiant orbital sanctuary bridge!
+        (256, 6, 84), (262, 2, 83), (264, 4, 79), (268, 4, 84),
+        (272, 6, 86), (278, 2, 83), (280, 8, 81),
+        (288, 6, 91), (294, 2, 90), (296, 4, 86), (300, 4, 83),
+        (304, 8, 88), (312, 8, 83),
+        (320, 4, 84), (324, 2, 83), (326, 2, 81), (328, 4, 84), (332, 4, 88),
+        (336, 6, 86), (342, 2, 83), (344, 8, 81),
+        (352, 4, 84), (356, 4, 88), (360, 4, 91), (364, 4, 88),
+        (368, 6, 87), (374, 2, 83), (376, 4, 87), (380, 4, 90),
+        # C (24-31): breathtaking cosmic climax!
+        (384, 4, 91), (388, 2, 90), (390, 2, 88), (392, 6, 95), (398, 2, 91),
+        (400, 4, 88), (404, 2, 86), (406, 2, 84), (408, 8, 88),
+        (416, 4, 90), (420, 2, 88), (422, 2, 86), (424, 6, 93), (430, 2, 90),
+        (432, 4, 91), (436, 2, 90), (438, 2, 86), (440, 8, 83),
+        (448, 4, 88), (452, 2, 86), (454, 2, 84), (456, 4, 81), (460, 4, 84),
+        (464, 4, 88), (468, 2, 86), (470, 2, 83), (472, 8, 79),
+        (480, 4, 84), (484, 4, 88), (488, 4, 87), (492, 4, 90),
+        (496, 8, 88), (504, 4, 83), (508, 4, 87),
+    ]
+    tb.add_lead(mel, style="fm_brass", amp=0.20, echo_steps=3, echo_gain=0.17)
+
+    twin = [
+        (136, 6, 83), (144, 6, 79), (152, 6, 83), (168, 6, 91), (184, 8, 83),
+        (192, 8, 84), (208, 8, 83), (224, 8, 79), (240, 8, 83),
+        (384, 8, 88), (400, 8, 84), (416, 8, 86), (432, 8, 86),
+        (448, 8, 84), (464, 8, 83), (480, 8, 79), (488, 8, 83), (496, 8, 83),
+    ]
+    tb.add_lead(twin, style="twin", amp=0.105, echo_steps=0, echo_gain=0.0)
+
+    tb.add_drums(*_standard_shmup_drums(32, intense_boss=False))
+    return tb.master(cutoff_hz=5500.0)
+
+
+def generate_bgm_boss() -> List[float]:
+    """
+    Track 3 ("APEX" / bgm_boss.wav): Boss Theme — 32-bar C-minor multi-phase battle anthem (~49.9s at 154 BPM).
+      A  (bars  0-7):  Relentless pulsing C-minor boss ostinato
+      A' (bars  8-15): Menacing Phrygian Db inflection + twin-lead battle stabs
+      B  (bars 16-23): Towering Phase-2 dread & heroic counterattack -> 2-bar countdown roll
+      C  (bars 24-31): Blistering Final-Phase showdown at full double-kick intensity
+    """
+    tb = ShmupTrackBuilder(bpm=154.0, num_bars=32, seed=0xB055_0004)
+
+    Cm = [60, 63, 67, 72]
+    Ab = [56, 60, 63, 68]
+    Bb = [58, 62, 65, 70]
+    G  = [55, 59, 62, 67]
+    Fm = [53, 56, 60, 65]
+    Db = [61, 65, 68, 73]
+    Eb = [63, 67, 70, 75]
+
+    bass_specs = [
+        # A (0-7)
+        (0, 48, 44), (1, 46, 43), (2, 48, 44), (3, 43, 48),
+        (4, 48, 41), (5, 44, 43), (6, 41, 44), (7, 43, 43),
+        # A' (8-15): Phrygian Db tension!
+        (8, 48, 44), (9, 46, 43), (10, 48, 49), (11, 46, 43),
+        (12, 48, 41), (13, 44, 46), (14, 49, 43), (15, 48, 43),
+        # B (16-23): Phase-2 Ab -> Bb -> Cm -> Eb -> Fm -> Cm -> Db -> G7
+        (16, 44, 44), (17, 46, 46), (18, 48, 48), (19, 51, 51),
+        (20, 41, 41), (21, 48, 48), (22, 49, 49), (23, 43, 43),
+        # C (24-31): Final-phase bullet-hell showdown
+        (24, 48, 48), (25, 44, 44), (26, 46, 46), (27, 43, 43),
+        (28, 48, 48), (29, 41, 41), (30, 44, 43), (31, 48, 43),
+    ]
+    tb.add_bass(_make_oct_bass(bass_specs), amp=0.235)
+
+    arp_bars = [
+        (0, Cm, Ab), (1, Bb, G), (2, Cm, Ab), (3, G, Cm),
+        (4, Cm, Fm), (5, Ab, G), (6, Fm, Ab), (7, G, G),
+        (8, Cm, Ab), (9, Bb, G), (10, Cm, Db), (11, Bb, G),
+        (12, Cm, Fm), (13, Ab, Bb), (14, Db, G), (15, Cm, G),
+        (16, Ab, Ab), (17, Bb, Bb), (18, Cm, Cm), (19, Eb, Eb),
+        (20, Fm, Fm), (21, Cm, Cm), (22, Db, Db), (23, G, G),
+        (24, Cm, Cm), (25, Ab, Ab), (26, Bb, Bb), (27, G, G),
+        (28, Cm, Cm), (29, Fm, Fm), (30, Ab, G), (31, Cm, G),
+    ]
+    arp_segs = []
+    for b, c1, c2 in arp_bars:
+        arp_segs += [(b * 16, 8, c1), (b * 16 + 8, 8, c2)]
+    tb.add_arp([s for s in arp_segs if s[0] < 16 * 16 or s[0] >= 20 * 16], amp=0.086, step_inc=1)
+    tb.add_arp([s for s in arp_segs if 16 * 16 <= s[0] < 20 * 16], amp=0.072, step_inc=2)
+
+    pads = [(b * 16, 16, arp_bars[b][1][:3]) for b in range(16, 32)]
+    tb.add_pad(pads, amp=0.058)
+
+    # Relentless Boss Lead (32 bars)
+    mel = [
+        # A (0-7): iconic pulsing C-minor boss theme
+        (0, 2, 72), (2, 2, 75), (4, 2, 79), (6, 2, 75), (8, 4, 80), (12, 4, 79),
+        (16, 2, 77), (18, 2, 75), (20, 2, 74), (22, 2, 75), (24, 6, 79),
+        (32, 2, 84), (34, 2, 83), (36, 2, 80), (38, 2, 79), (40, 4, 80), (44, 4, 75),
+        (48, 2, 74), (50, 2, 75), (52, 2, 77), (54, 2, 74), (56, 8, 72),
+        (64, 2, 72), (66, 2, 75), (68, 2, 79), (70, 2, 84), (72, 4, 89), (76, 4, 87),
+        (80, 2, 84), (82, 2, 80), (84, 4, 79), (88, 4, 83), (92, 4, 79),
+        (96, 2, 77), (98, 2, 80), (100, 4, 84), (104, 4, 80), (108, 4, 79),
+        (112, 4, 74), (116, 4, 79), (120, 4, 83), (124, 4, 79),
+        # A' (8-15): Phrygian Db fury!
+        (128, 2, 84), (130, 2, 79), (132, 2, 84), (134, 2, 87), (136, 4, 89), (140, 4, 87),
+        (144, 2, 86), (146, 2, 84), (148, 2, 82), (150, 2, 84), (152, 6, 83),
+        (160, 2, 84), (162, 2, 87), (164, 2, 85), (166, 2, 84), (168, 4, 85), (172, 4, 80),
+        (176, 4, 82), (180, 4, 77), (184, 8, 79),
+        (192, 2, 84), (194, 2, 87), (196, 4, 91), (200, 4, 89), (204, 4, 84),
+        (208, 4, 87), (212, 4, 84), (216, 4, 86), (220, 4, 82),
+        (224, 4, 85), (228, 4, 80), (232, 4, 83), (236, 4, 79),
+        (240, 8, 84), (248, 4, 83), (252, 4, 79),
+        # B (16-23): towering Phase-2 battle bridge
+        (256, 6, 80), (262, 2, 84), (264, 8, 87),
+        (272, 6, 86), (278, 2, 82), (280, 8, 86),
+        (288, 6, 84), (294, 2, 87), (296, 8, 91),
+        (304, 6, 87), (310, 2, 86), (312, 8, 82),
+        (320, 4, 89), (324, 2, 87), (326, 2, 84), (328, 4, 89), (332, 4, 92),
+        (336, 6, 91), (342, 2, 87), (344, 8, 84),
+        (352, 4, 85), (356, 4, 89), (360, 4, 92), (364, 4, 89),
+        (368, 4, 91), (372, 4, 86), (376, 4, 83), (380, 4, 86),
+        # C (24-31): final-phase bullet-hell showdown!
+        (384, 2, 84), (386, 2, 87), (388, 2, 91), (390, 2, 87), (392, 4, 92), (396, 4, 91),
+        (400, 2, 89), (402, 2, 87), (404, 4, 84), (408, 6, 80),
+        (416, 2, 86), (418, 2, 89), (420, 4, 94), (424, 4, 91), (428, 4, 89),
+        (432, 4, 91), (436, 2, 89), (438, 2, 86), (440, 8, 83),
+        (448, 2, 84), (450, 2, 87), (452, 4, 91), (456, 4, 96), (460, 4, 91),
+        (464, 4, 89), (468, 2, 87), (470, 2, 84), (472, 8, 80),
+        (480, 4, 84), (484, 4, 80), (488, 4, 83), (492, 4, 86),
+        (496, 8, 84), (504, 4, 83), (508, 4, 79),
+    ]
+    tb.add_lead(mel, style="sharp_pulse", amp=0.205, echo_steps=3, echo_gain=0.14)
+
+    twin = [
+        (136, 4, 84), (140, 4, 80), (152, 6, 79), (168, 8, 80), (184, 8, 74),
+        (192, 8, 84), (208, 8, 80), (224, 8, 80), (232, 8, 74), (240, 8, 79),
+        (384, 8, 79), (400, 8, 80), (416, 8, 86), (432, 8, 79),
+        (448, 8, 87), (464, 8, 84), (480, 8, 80), (488, 8, 79), (496, 8, 79),
+    ]
+    tb.add_lead(twin, style="twin", amp=0.105, echo_steps=0, echo_gain=0.0)
+
+    tb.add_drums(*_standard_shmup_drums(32, intense_boss=True))
+    return tb.master(cutoff_hz=5600.0)
 
 def synth_sweep(
     dur: float,
@@ -1505,117 +2183,10 @@ def synth_arp_sfx(notes: Sequence[int], step_dur: float, tail_dur: float, duty: 
 
 
 def build_all_audio() -> None:
-    # Track 0: IDEAL (Ch. 1 — Heroic driving D-minor aerial anthem, 138 BPM)
-    mel0 = [
-        (74, 1.0), (77, 0.5), (81, 0.5), (86, 1.5), (84, 0.5),
-        (81, 1.0), (79, 0.5), (77, 0.5), (76, 1.5), (74, 0.5),
-        (77, 1.0), (81, 0.5), (84, 0.5), (88, 1.5), (86, 0.5),
-        (84, 0.5), (81, 0.5), (79, 0.5), (77, 0.5), (76, 2.0),
-        (74, 0.5), (76, 0.5), (77, 0.5), (81, 0.5), (86, 1.0), (88, 1.0),
-        (89, 1.0), (88, 0.5), (86, 0.5), (84, 1.0), (81, 1.0),
-        (79, 0.5), (81, 0.5), (82, 1.0), (81, 0.5), (79, 0.5), (77, 1.0),
-        (76, 1.0), (79, 0.5), (76, 0.5), (74, 2.0),
-    ]
-    bass0 = [
-        (50, 0.5), (62, 0.5), (50, 0.5), (62, 0.5), (50, 0.5), (62, 0.5), (50, 0.5), (57, 0.5),
-        (46, 0.5), (58, 0.5), (46, 0.5), (58, 0.5), (48, 0.5), (60, 0.5), (48, 0.5), (55, 0.5),
-        (53, 0.5), (65, 0.5), (53, 0.5), (65, 0.5), (48, 0.5), (60, 0.5), (48, 0.5), (55, 0.5),
-        (46, 0.5), (58, 0.5), (48, 0.5), (60, 0.5), (45, 0.5), (57, 0.5), (45, 0.5), (52, 0.5),
-        (50, 0.5), (62, 0.5), (50, 0.5), (62, 0.5), (53, 0.5), (65, 0.5), (53, 0.5), (60, 0.5),
-        (46, 0.5), (58, 0.5), (46, 0.5), (58, 0.5), (48, 0.5), (60, 0.5), (48, 0.5), (55, 0.5),
-        (43, 0.5), (55, 0.5), (46, 0.5), (58, 0.5), (48, 0.5), (60, 0.5), (53, 0.5), (65, 0.5),
-        (45, 0.5), (57, 0.5), (45, 0.5), (57, 0.5), (50, 1.0), (50, 1.0),
-    ]
-    arp0 = [
-        ([62, 65, 69, 74], 4.0), ([58, 62, 65, 70], 2.0), ([60, 64, 67, 72], 2.0),
-        ([65, 69, 72, 77], 2.0), ([60, 64, 67, 72], 2.0), ([58, 62, 65, 70], 2.0), ([57, 61, 64, 69], 2.0),
-        ([62, 65, 69, 74], 2.0), ([65, 69, 72, 77], 2.0), ([58, 62, 65, 70], 2.0), ([60, 64, 67, 72], 2.0),
-        ([55, 58, 62, 67], 2.0), ([60, 64, 67, 72], 2.0), ([57, 61, 64, 69], 2.0), ([62, 65, 69, 74], 2.0),
-    ]
-    write_wav(os.path.join(ASSETS_DIR, "bgm_ideal.wav"), render_shmup_track(138, mel0, bass0, arp0, 0.25))
-
-    # Track 1: TRIAL (Ch. 2 — Relentless A-minor industrial assault, 144 BPM)
-    mel1 = [
-        (81, 0.5), (0, 0.5), (81, 0.5), (84, 0.5), (83, 1.0), (79, 1.0),
-        (76, 0.5), (79, 0.5), (81, 1.0), (76, 1.5), (0, 0.5),
-        (77, 0.5), (81, 0.5), (84, 0.5), (88, 0.5), (86, 1.0), (83, 1.0),
-        (81, 0.5), (79, 0.5), (76, 0.5), (79, 0.5), (81, 2.0),
-        (88, 0.5), (86, 0.5), (84, 0.5), (83, 0.5), (81, 1.0), (84, 1.0),
-        (83, 0.5), (81, 0.5), (79, 0.5), (76, 0.5), (79, 1.5), (0, 0.5),
-        (77, 1.0), (79, 1.0), (81, 0.5), (83, 0.5), (84, 1.0),
-        (83, 1.0), (79, 1.0), (81, 2.0),
-    ]
-    bass1 = [
-        (45, 0.5), (45, 0.5), (57, 0.5), (45, 0.5), (43, 0.5), (43, 0.5), (55, 0.5), (43, 0.5),
-        (40, 0.5), (40, 0.5), (52, 0.5), (40, 0.5), (45, 0.5), (52, 0.5), (48, 0.5), (45, 0.5),
-        (41, 0.5), (41, 0.5), (53, 0.5), (41, 0.5), (43, 0.5), (43, 0.5), (55, 0.5), (43, 0.5),
-        (45, 0.5), (57, 0.5), (48, 0.5), (55, 0.5), (45, 1.0), (45, 1.0),
-        (48, 0.5), (48, 0.5), (60, 0.5), (48, 0.5), (45, 0.5), (45, 0.5), (57, 0.5), (45, 0.5),
-        (43, 0.5), (43, 0.5), (55, 0.5), (43, 0.5), (40, 0.5), (52, 0.5), (47, 0.5), (43, 0.5),
-        (41, 0.5), (53, 0.5), (43, 0.5), (55, 0.5), (45, 0.5), (57, 0.5), (48, 0.5), (60, 0.5),
-        (47, 0.5), (59, 0.5), (40, 0.5), (52, 0.5), (45, 1.0), (45, 1.0),
-    ]
-    arp1 = [
-        ([57, 60, 64, 69], 2.0), ([55, 59, 62, 67], 2.0),
-        ([52, 55, 59, 64], 2.0), ([57, 60, 64, 69], 2.0),
-        ([53, 57, 60, 65], 2.0), ([55, 59, 62, 67], 2.0),
-        ([57, 60, 64, 69], 4.0),
-        ([60, 64, 67, 72], 2.0), ([57, 60, 64, 69], 2.0),
-        ([55, 59, 62, 67], 2.0), ([52, 56, 59, 64], 2.0),
-        ([53, 57, 60, 65], 2.0), ([57, 60, 64, 69], 2.0),
-        ([52, 56, 59, 64], 2.0), ([57, 60, 64, 69], 2.0),
-    ]
-    write_wav(os.path.join(ASSETS_DIR, "bgm_trial.wav"), render_shmup_track(144, mel1, bass1, arp1, 0.125))
-
-    # Track 2: FAITH (Ch. 3 — Transcendent urgent E-minor climax, 148 BPM)
-    mel2 = [
-        (76, 0.5), (79, 0.5), (83, 1.0), (88, 1.0), (86, 0.5), (83, 0.5),
-        (84, 1.0), (83, 0.5), (81, 0.5), (79, 1.5), (78, 0.5),
-        (76, 0.5), (79, 0.5), (83, 0.5), (86, 0.5), (91, 1.5), (88, 0.5),
-        (86, 1.0), (83, 0.5), (81, 0.5), (83, 2.0),
-        (88, 1.0), (86, 0.5), (84, 0.5), (83, 1.0), (79, 1.0),
-        (81, 0.5), (83, 0.5), (84, 1.0), (83, 1.0), (78, 1.0),
-        (79, 0.5), (81, 0.5), (83, 0.5), (86, 0.5), (88, 1.0), (86, 1.0),
-        (83, 0.5), (81, 0.5), (78, 1.0), (76, 2.0),
-    ]
-    bass2 = [
-        (52, 0.5), (64, 0.5), (52, 0.5), (64, 0.5), (52, 0.5), (64, 0.5), (50, 0.5), (62, 0.5),
-        (48, 0.5), (60, 0.5), (48, 0.5), (60, 0.5), (47, 0.5), (59, 0.5), (47, 0.5), (54, 0.5),
-        (52, 0.5), (64, 0.5), (52, 0.5), (64, 0.5), (55, 0.5), (67, 0.5), (55, 0.5), (62, 0.5),
-        (50, 0.5), (62, 0.5), (50, 0.5), (62, 0.5), (47, 0.5), (59, 0.5), (47, 0.5), (59, 0.5),
-        (48, 0.5), (60, 0.5), (50, 0.5), (62, 0.5), (52, 0.5), (64, 0.5), (52, 0.5), (59, 0.5),
-        (45, 0.5), (57, 0.5), (48, 0.5), (60, 0.5), (47, 0.5), (59, 0.5), (47, 0.5), (54, 0.5),
-        (48, 0.5), (60, 0.5), (50, 0.5), (62, 0.5), (52, 0.5), (64, 0.5), (50, 0.5), (62, 0.5),
-        (47, 0.5), (59, 0.5), (47, 0.5), (54, 0.5), (52, 1.0), (52, 1.0),
-    ]
-    arp2 = [
-        ([64, 67, 71, 76], 4.0), ([60, 64, 67, 72], 2.0), ([59, 63, 66, 71], 2.0),
-        ([64, 67, 71, 76], 2.0), ([67, 71, 74, 79], 2.0), ([62, 66, 69, 74], 2.0), ([59, 63, 66, 71], 2.0),
-        ([60, 64, 67, 72], 2.0), ([64, 67, 71, 76], 2.0), ([57, 60, 64, 69], 2.0), ([59, 63, 66, 71], 2.0),
-        ([60, 64, 67, 72], 2.0), ([64, 67, 71, 76], 2.0), ([59, 63, 66, 71], 2.0), ([64, 67, 71, 76], 2.0),
-    ]
-    write_wav(os.path.join(ASSETS_DIR, "bgm_faith.wav"), render_shmup_track(148, mel2, bass2, arp2, 0.50))
-
-    # Track 3: BUTSU (Boss Theme — Intense pulsing C-minor battle anthem, 152 BPM)
-    mel3 = [
-        (72, 0.5), (75, 0.5), (79, 0.5), (75, 0.5), (80, 1.0), (79, 1.0),
-        (77, 0.5), (75, 0.5), (74, 0.5), (75, 0.5), (79, 1.5), (0, 0.5),
-        (84, 0.5), (83, 0.5), (80, 0.5), (79, 0.5), (80, 1.0), (75, 1.0),
-        (74, 0.5), (75, 0.5), (77, 0.5), (74, 0.5), (72, 2.0),
-    ]
-    bass3 = [
-        (48, 0.5), (48, 0.5), (60, 0.5), (48, 0.5), (44, 0.5), (44, 0.5), (56, 0.5), (44, 0.5),
-        (46, 0.5), (46, 0.5), (58, 0.5), (46, 0.5), (43, 0.5), (43, 0.5), (55, 0.5), (43, 0.5),
-        (48, 0.5), (48, 0.5), (60, 0.5), (48, 0.5), (44, 0.5), (44, 0.5), (56, 0.5), (44, 0.5),
-        (43, 0.5), (55, 0.5), (47, 0.5), (55, 0.5), (48, 1.0), (48, 1.0),
-    ]
-    arp3 = [
-        ([60, 63, 67, 72], 2.0), ([56, 60, 63, 68], 2.0),
-        ([58, 62, 65, 70], 2.0), ([55, 59, 62, 67], 2.0),
-        ([60, 63, 67, 72], 2.0), ([56, 60, 63, 68], 2.0),
-        ([55, 59, 62, 67], 2.0), ([60, 63, 67, 72], 2.0),
-    ]
-    write_wav(os.path.join(ASSETS_DIR, "bgm_boss.wav"), render_shmup_track(152, mel3, bass3, arp3, 0.25))
+    write_wav(os.path.join(ASSETS_DIR, "bgm_ideal.wav"), generate_bgm_ideal())
+    write_wav(os.path.join(ASSETS_DIR, "bgm_trial.wav"), generate_bgm_trial())
+    write_wav(os.path.join(ASSETS_DIR, "bgm_faith.wav"), generate_bgm_faith())
+    write_wav(os.path.join(ASSETS_DIR, "bgm_boss.wav"), generate_bgm_boss())
 
     # 10 Crisp Combat SFX (phase-clean, non-fatiguing)
     write_wav(os.path.join(ASSETS_DIR, "sfx_pol_white.wav"), synth_sweep(0.065, 520.0, 1280.0, lambda p: osc_pulse(p, 0.25), 0.0, 0.7))
