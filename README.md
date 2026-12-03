@@ -1,5 +1,9 @@
 # Polar Wing (Game Boy Advance)
 
+<p align="center">
+  <img src="docs/cartridge.png" alt="Polar Wing Game Boy Advance Cartridge" width="560" />
+</p>
+
 A 2D dual-polarity vertical shoot-'em-up built in Rust with `agb` for Game Boy Advance emulators and real GBA hardware.
 
 ## Download
