@@ -35,3 +35,4 @@ pub static SFX_EXPLODE: SoundData = agb::include_wav!("assets/sfx_explode.wav");
 pub static SFX_CHAIN: SoundData = agb::include_wav!("assets/sfx_chain.wav");
 pub static SFX_PLAYER_HIT: SoundData = agb::include_wav!("assets/sfx_player_hit.wav");
 pub static SFX_WARNING: SoundData = agb::include_wav!("assets/sfx_warning.wav");
+pub static SFX_FULL: SoundData = agb::include_wav!("assets/sfx_full.wav");

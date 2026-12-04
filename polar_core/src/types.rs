@@ -11,15 +11,15 @@ pub const PLAYFIELD_H_FP: i32 = PLAYFIELD_H << FP_SHIFT;
 pub const NUM_CHAPTERS: usize = 3;
 pub const BGM_TRACK_COUNT: u8 = 4;
 
-/// Energy absorbed per homing laser stock (4 absorbed bullets = 1 homing laser).
-pub const ENERGY_PER_STOCK: u8 = 4;
-/// Maximum homing laser stocks (12 simultaneous lasers).
-pub const MAX_HOMING_STOCKS: u8 = 12;
-pub const MAX_ENERGY: u8 = ENERGY_PER_STOCK * MAX_HOMING_STOCKS; // 48
+/// Energy absorbed per homing laser stock (2 absorbed bullets = 1 homing laser).
+pub const ENERGY_PER_STOCK: u8 = 2;
+/// Maximum homing laser stocks (8 simultaneous lasers; overdrive boost at full charge).
+pub const MAX_HOMING_STOCKS: u8 = 8;
+pub const MAX_ENERGY: u8 = ENERGY_PER_STOCK * MAX_HOMING_STOCKS; // 16
 
-/// Strict OAM-safe entity pool capacities (total sprites always <= 124 < 128 GBA OAM slots).
+/// Strict OAM-safe entity pool capacities (total sprites always <= 126 < 128 GBA OAM slots).
 pub const MAX_PLAYER_SHOTS: usize = 12;
-pub const MAX_HOMING_BOLTS: usize = 12;
+pub const MAX_HOMING_BOLTS: usize = 8;
 pub const MAX_ENEMIES: usize = 24;
 pub const MAX_BULLETS: usize = 52;
 pub const MAX_EXPLOSIONS: usize = 10;
@@ -75,9 +75,9 @@ impl Difficulty {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Easy => "EASY",
-            Self::Normal => "NORMAL",
-            Self::Hard => "HARD",
+            Self::Easy => "Easy",
+            Self::Normal => "Normal",
+            Self::Hard => "Hard",
         }
     }
 
@@ -130,25 +130,33 @@ impl Chapter {
 
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Ideal => "CH1 IDEAL",
-            Self::Trial => "CH2 TRIAL",
-            Self::Faith => "CH3 FAITH",
+            Self::Ideal => "Ch.1 Ideal",
+            Self::Trial => "Ch.2 Trial",
+            Self::Faith => "Ch.3 Faith",
         }
     }
 
     pub const fn short_name(self) -> &'static str {
         match self {
-            Self::Ideal => "IDEAL",
-            Self::Trial => "TRIAL",
-            Self::Faith => "FAITH",
+            Self::Ideal => "Ideal",
+            Self::Trial => "Trial",
+            Self::Faith => "Faith",
+        }
+    }
+
+    pub const fn subtitle(self) -> &'static str {
+        match self {
+            Self::Ideal => "Cloudbound Skyway",
+            Self::Trial => "Iron Foundry",
+            Self::Faith => "Orbital Sanctum",
         }
     }
 
     pub const fn boss_name(self) -> &'static str {
         match self {
-            Self::Ideal => "AETHER",
-            Self::Trial => "VORTEX",
-            Self::Faith => "MONOLITH",
+            Self::Ideal => "Aether",
+            Self::Trial => "Vortex",
+            Self::Faith => "Monolith",
         }
     }
 
@@ -163,10 +171,10 @@ impl Chapter {
 
 pub const fn track_name(track: u8) -> &'static str {
     match track % BGM_TRACK_COUNT {
-        0 => "IDEAL",
-        1 => "TRIAL",
-        2 => "FAITH",
-        _ => "APEX",
+        0 => "Ideal",
+        1 => "Trial",
+        2 => "Faith",
+        _ => "Apex",
     }
 }
 
@@ -197,6 +205,31 @@ pub enum BulletStyle {
     Orb = 0,
     Needle = 1,
     Pulse = 2,
+}
+
+/// Non-blocking single-line HUD tactical cue shown on row 1 during onboarding or full charge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum TacticalCue {
+    None = 0,
+    AbsorbSame = 1,
+    ChainTrio = 2,
+    DodgeHulls = 3,
+    CurtainCharge = 4,
+    MaxReady = 5,
+}
+
+impl TacticalCue {
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::None => "",
+            Self::AbsorbSame => "B/L: Flip  Same = Absorb",
+            Self::ChainTrio => "3 same kills = Chain!",
+            Self::DodgeHulls => "Dodge ships! Absorb shots",
+            Self::CurtainCharge => "Match curtain to charge!",
+            Self::MaxReady => "Max Charge! Press R!",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -279,6 +312,7 @@ pub struct StepEvents {
     pub switched_to: Option<Polarity>,
     pub fired_shot: bool,
     pub launched_homing: bool,
+    pub launched_max_homing: bool,
     pub absorbed_count: u8,
     pub absorb_x: i16,
     pub absorb_y: i16,
@@ -307,6 +341,7 @@ impl StepEvents {
             switched_to: None,
             fired_shot: false,
             launched_homing: false,
+            launched_max_homing: false,
             absorbed_count: 0,
             absorb_x: 0,
             absorb_y: 0,

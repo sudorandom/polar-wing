@@ -20,8 +20,8 @@ pub use omnibuf_codec::{
 pub use save::{ChapterRecord, SaveData, SAVE_SCHEMA_VERSION};
 pub use types::{
     rank_letter, track_name, BulletStyle, Chapter, Difficulty, EnemyKind, ExplosionEvent,
-    InputState, Polarity, StepEvents, BGM_TRACK_COUNT, ENERGY_PER_STOCK, MAX_BULLETS, MAX_ENEMIES,
-    MAX_ENERGY, MAX_EXPLOSIONS, MAX_HOMING_BOLTS, MAX_HOMING_STOCKS, MAX_PLAYER_SHOTS,
+    InputState, Polarity, StepEvents, TacticalCue, BGM_TRACK_COUNT, ENERGY_PER_STOCK, MAX_BULLETS,
+    MAX_ENEMIES, MAX_ENERGY, MAX_EXPLOSIONS, MAX_HOMING_BOLTS, MAX_HOMING_STOCKS, MAX_PLAYER_SHOTS,
     NUM_CHAPTERS, PLAYFIELD_H, PLAYFIELD_H_FP, PLAYFIELD_W, PLAYFIELD_W_FP,
 };
 
@@ -222,6 +222,64 @@ mod tests {
             }
         }
         assert!(killed, "homing bolts should steer into and destroy enemy");
+    }
+
+    #[test]
+    fn kills_and_chains_charge_ultimate_and_full_triggers_overdrive() {
+        let mut g = GameState::new(Chapter::Ideal, Difficulty::Normal, true, 0, 321);
+        g.invuln_timer = 1000;
+        assert_eq!(g.energy, 0);
+
+        // Killing 3 White Scouts in a row grants +1 energy per kill + 2 chain bonus = 5 energy!
+        for _ in 0..3 {
+            g.enemies[0] = Enemy {
+                active: true,
+                kind: EnemyKind::Scout,
+                polarity: Polarity::White,
+                x_fp: g.player_x_fp,
+                y_fp: g.player_y_fp - (12 << FP_SHIFT),
+                hp: 1,
+                max_hp: 1,
+                behavior: Behavior::StraightDown,
+                ..Enemy::EMPTY
+            };
+            g.shots[0] = PlayerShot {
+                active: true,
+                x_fp: g.player_x_fp,
+                y_fp: g.player_y_fp - (6 << FP_SHIFT),
+                polarity: Polarity::Black,
+            };
+            g.step(InputState::default());
+        }
+        assert_eq!(g.energy, 3 + ENERGY_PER_STOCK);
+
+        // Top off energy to MAX_ENERGY - 1, then absorb 1 matching bullet -> triggers energy_full & MaxReady cue!
+        g.energy = MAX_ENERGY - 1;
+        g.polarity = Polarity::White;
+        g.bullets[0] = EnemyBullet {
+            active: true,
+            x_fp: g.player_x_fp,
+            y_fp: g.player_y_fp,
+            vx_fp: 0,
+            vy_fp: 0,
+            polarity: Polarity::White,
+            style: BulletStyle::Orb,
+            age: 0,
+        };
+        let ev_full = g.step(InputState::default());
+        assert!(ev_full.energy_full);
+        assert!(g.is_energy_full());
+        assert_eq!(g.cue, TacticalCue::MaxReady);
+
+        // Firing at full charge triggers launched_max_homing and overdrive bolts!
+        let ev_fire = g.step(InputState {
+            release_homing: true,
+            ..InputState::default()
+        });
+        assert!(ev_fire.launched_homing);
+        assert!(ev_fire.launched_max_homing);
+        assert_eq!(g.energy, 0);
+        assert!(g.homing.iter().any(|h| h.active && h.overdrive));
     }
 
     #[test]

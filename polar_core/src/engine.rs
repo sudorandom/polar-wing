@@ -4,7 +4,7 @@
 use crate::chapters::{chapter_events, Behavior, SpawnEvent};
 use crate::math::{angle_diff, atan2_u8, cos256, sin256, vec_from_angle, XorShift32, FP_SHIFT};
 use crate::types::{
-    BulletStyle, Chapter, Difficulty, EnemyKind, InputState, Polarity, StepEvents,
+    BulletStyle, Chapter, Difficulty, EnemyKind, InputState, Polarity, StepEvents, TacticalCue,
     ENERGY_PER_STOCK, MAX_BULLETS, MAX_ENEMIES, MAX_ENERGY, MAX_HOMING_BOLTS, MAX_PLAYER_SHOTS,
     PLAYFIELD_H_FP, PLAYFIELD_W_FP,
 };
@@ -61,6 +61,7 @@ pub struct HomingBolt {
     pub polarity: Polarity,
     pub target_slot: u8,
     pub age: u8,
+    pub overdrive: bool,
 }
 
 impl HomingBolt {
@@ -74,6 +75,7 @@ impl HomingBolt {
         polarity: Polarity::White,
         target_slot: 0xFF,
         age: 0,
+        overdrive: false,
     };
 }
 
@@ -164,6 +166,7 @@ pub struct GameState {
     pub homing_queue: u8,
     pub homing_queue_timer: u8,
     pub homing_queue_polarity: Polarity,
+    pub homing_queue_overdrive: bool,
     pub homing_side_toggle: bool,
 
     // Score & iconic Ikaruga 3-of-a-kind Chain state
@@ -187,6 +190,9 @@ pub struct GameState {
     pub next_event_idx: usize,
     pub scroll_y: u32,
     pub banner_timer: u16,
+    pub cue: TacticalCue,
+    pub cue_timer: u16,
+    cue_flags: u8,
     pub boss_warning_timer: u16,
     pub boss_active: bool,
     pub boss_slot: u8,
@@ -231,6 +237,7 @@ impl GameState {
             homing_queue: 0,
             homing_queue_timer: 0,
             homing_queue_polarity: Polarity::White,
+            homing_queue_overdrive: false,
             homing_side_toggle: false,
             score: 0,
             chapter_start_score: 0,
@@ -250,6 +257,9 @@ impl GameState {
             next_event_idx: 0,
             scroll_y: 0,
             banner_timer: CHAPTER_BANNER_FRAMES,
+            cue: TacticalCue::None,
+            cue_timer: 0,
+            cue_flags: 0,
             boss_warning_timer: 0,
             boss_active: false,
             boss_slot: 0xFF,
@@ -276,6 +286,7 @@ impl GameState {
         self.invuln_timer = 75;
         self.shot_cooldown = 0;
         self.homing_queue = 0;
+        self.homing_queue_overdrive = false;
         self.chapter_start_score = self.score;
         self.chain_slots = [None; 3];
         self.chain_slot_count = 0;
@@ -288,6 +299,8 @@ impl GameState {
         self.next_event_idx = 0;
         self.scroll_y = 0;
         self.banner_timer = CHAPTER_BANNER_FRAMES;
+        self.cue = TacticalCue::None;
+        self.cue_timer = 0;
         self.boss_warning_timer = 0;
         self.boss_active = false;
         self.boss_slot = 0xFF;
@@ -305,6 +318,37 @@ impl GameState {
     #[inline]
     pub const fn homing_stocks(&self) -> u8 {
         self.energy / ENERGY_PER_STOCK
+    }
+
+    #[inline]
+    pub const fn is_energy_full(&self) -> bool {
+        self.energy >= MAX_ENERGY
+    }
+
+    fn gain_energy(&mut self, amount: u8, ev: &mut StepEvents) {
+        if amount == 0 {
+            return;
+        }
+        let was_full = self.energy >= MAX_ENERGY;
+        self.energy = self.energy.saturating_add(amount).min(MAX_ENERGY);
+        if !was_full && self.energy >= MAX_ENERGY {
+            ev.energy_full = true;
+            if !self.boss_active && self.boss_warning_timer == 0 {
+                self.cue = TacticalCue::MaxReady;
+                self.cue_timer = 110;
+            }
+        }
+    }
+
+    fn trigger_onboarding_cue(&mut self, bit: u8, cue: TacticalCue, frames: u16) {
+        if (self.cue_flags & bit) == 0 {
+            self.cue_flags |= bit;
+            // Do not stomp an active MaxReady alert
+            if self.cue != TacticalCue::MaxReady || self.cue_timer == 0 {
+                self.cue = cue;
+                self.cue_timer = frames;
+            }
+        }
     }
 
     #[inline]
@@ -364,6 +408,12 @@ impl GameState {
         if self.banner_timer > 0 {
             self.banner_timer -= 1;
         }
+        if self.cue_timer > 0 {
+            self.cue_timer -= 1;
+            if self.cue_timer == 0 {
+                self.cue = TacticalCue::None;
+            }
+        }
         if self.polarity_ring_timer > 0 {
             self.polarity_ring_timer -= 1;
         }
@@ -411,11 +461,20 @@ impl GameState {
         if input.release_homing && self.homing_queue == 0 {
             let stocks = self.homing_stocks();
             if stocks > 0 {
+                let was_max = self.energy >= MAX_ENERGY;
                 self.energy = self.energy.saturating_sub(stocks * ENERGY_PER_STOCK);
                 self.homing_queue = stocks;
                 self.homing_queue_timer = 0;
                 self.homing_queue_polarity = self.polarity;
+                self.homing_queue_overdrive = was_max;
                 ev.launched_homing = true;
+                if was_max {
+                    ev.launched_max_homing = true;
+                    if self.cue == TacticalCue::MaxReady {
+                        self.cue = TacticalCue::None;
+                        self.cue_timer = 0;
+                    }
+                }
             }
         }
 
@@ -560,6 +619,7 @@ impl GameState {
                     polarity: self.homing_queue_polarity,
                     target_slot: target,
                     age: 0,
+                    overdrive: self.homing_queue_overdrive,
                 };
                 return;
             }
@@ -660,6 +720,22 @@ impl GameState {
         }
 
         self.stage_frame = self.stage_frame.saturating_add(1);
+
+        // Chapter 1 progressive onboarding cues timed to each newly introduced unit/concept
+        if self.chapter == Chapter::Ideal && self.banner_timer == 0 && !self.boss_active {
+            if self.stage_frame >= 45 {
+                self.trigger_onboarding_cue(1 << 0, TacticalCue::AbsorbSame, 150);
+            }
+            if self.stage_frame >= 265 {
+                self.trigger_onboarding_cue(1 << 1, TacticalCue::ChainTrio, 135);
+            }
+            if self.stage_frame >= 480 {
+                self.trigger_onboarding_cue(1 << 2, TacticalCue::DodgeHulls, 145);
+            }
+            if self.stage_frame >= 700 {
+                self.trigger_onboarding_cue(1 << 3, TacticalCue::CurtainCharge, 145);
+            }
+        }
 
         while self.next_event_idx < events.len() {
             let sp = events[self.next_event_idx];
@@ -1390,6 +1466,8 @@ impl GameState {
         self.chapter_kills += 1;
         self.run_kills += 1;
         self.add_score(e.kind.base_score(), ev);
+        // Every destroyed enemy grants a small charge surge toward the Homing Laser
+        self.gain_energy(1, ev);
 
         // Iconic Ikaruga 3-of-a-Kind Chain System!
         if !e.kind.is_boss() {
@@ -1444,6 +1522,8 @@ impl GameState {
             let shift = (self.chain_count - 1).min(8) as u32;
             let bonus = 100u32 << shift; // 100 .. 25600
             self.add_score(bonus, ev);
+            // Completing a 3-of-a-kind chain grants bonus ultimate charge (+1 full stock)!
+            self.gain_energy(ENERGY_PER_STOCK, ev);
             ev.chain_awarded = self.chain_count;
             ev.chain_bonus = bonus;
             if self.chain_count >= 9 {
@@ -1512,6 +1592,7 @@ impl GameState {
             let hx = self.homing[hi].x_fp >> FP_SHIFT;
             let hy = self.homing[hi].y_fp >> FP_SHIFT;
             let hpol = self.homing[hi].polarity;
+            let dmg = if self.homing[hi].overdrive { 8 } else { 6 };
 
             for ei in 0..MAX_ENEMIES {
                 if !self.enemies[ei].active {
@@ -1522,7 +1603,7 @@ impl GameState {
                 let r = self.enemies[ei].kind.hitbox_radius() + 5;
                 if (hx - ex).abs() <= r && (hy - ey).abs() <= r {
                     self.homing[hi].active = false;
-                    self.damage_enemy(ei, 5, hpol, ev);
+                    self.damage_enemy(ei, dmg, hpol, ev);
                     break;
                 }
             }
@@ -1549,11 +1630,7 @@ impl GameState {
                 if dist2 <= PLAYER_ABSORB_RADIUS_PX * PLAYER_ABSORB_RADIUS_PX {
                     self.bullets[bi].active = false;
                     self.absorb_aura_timer = 4;
-                    let was_full = self.energy >= MAX_ENERGY;
-                    self.energy = (self.energy + 1).min(MAX_ENERGY);
-                    if !was_full && self.energy >= MAX_ENERGY {
-                        ev.energy_full = true;
-                    }
+                    self.gain_energy(1, ev);
                     self.chapter_absorbed += 1;
                     self.run_absorbed += 1;
                     self.add_score(100, ev);

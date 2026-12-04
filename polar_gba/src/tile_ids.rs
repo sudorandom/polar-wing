@@ -50,6 +50,11 @@ pub const TILE_GAUGE_WHITE_BASE: usize = 32; // 32..=40 (0..=8 px fill)
 pub const TILE_GAUGE_BLACK_BASE: usize = 41; // 41..=49 (0..=8 px fill)
 pub const TILE_BOSS_HP_BASE: usize = 50; // 50..=58 (0..=8 px fill)
 pub const TILE_GAUGE_GOLD_BASE: usize = 206; // 206..=214 (charged gold-white bar!)
+pub const TILE_LIFE_LOW: usize = 215;
+pub const TILE_MODAL_DIV: usize = 216;
+pub const TILE_HUD_SEP: usize = 217;
+pub const TILE_CUE_BG: usize = 218;
+pub const TILE_GAUGE_MAX_FLASH: usize = 220;
 pub const TILE_STAR: usize = 61;
 
 // Chapter 1: IDEAL (Cloudbound Skyway)
@@ -99,21 +104,17 @@ pub const BADGE_CLEAR: usize = 5;
 
 #[inline]
 pub const fn glyph_tile(ch: u8, color: FontColor) -> usize {
-    let base = match color {
-        FontColor::Ivory => 64,
-        FontColor::Gold => 128,
-        FontColor::Cyan => 384,
-        FontColor::Crimson => 448,
+    let (upper_base, lower_base) = match color {
+        FontColor::Ivory => (64, 512),
+        FontColor::Gold => (128, 544),
+        FontColor::Cyan => (384, 576),
+        FontColor::Crimson => (448, 608),
     };
-    let upper = if ch >= b'a' && ch <= b'z' {
-        ch - 32
+    if ch >= 32 && ch <= 95 {
+        upper_base + (ch - 32) as usize
+    } else if ch >= 96 && ch <= 126 {
+        lower_base + (ch - 96) as usize
     } else {
-        ch
-    };
-    let offset = if upper >= 32 && upper <= 95 {
-        (upper - 32) as usize
-    } else {
-        0
-    };
-    base + offset
+        upper_base
+    }
 }

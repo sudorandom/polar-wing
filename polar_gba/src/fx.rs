@@ -238,18 +238,20 @@ impl FxState {
 
         if ev.player_hit {
             self.trigger_shake(10, 2);
+        } else if ev.launched_max_homing {
+            self.trigger_shake(6, 2);
         }
         if ev.boss_phase_break {
             self.trigger_shake(9, 2);
             self.show_badge(tile_ids::BADGE_BREAK, 120, 56);
         } else if ev.extend_awarded {
             self.show_badge(tile_ids::BADGE_EXTEND, player_x, player_y - 16);
+        } else if ev.energy_full {
+            self.show_badge(tile_ids::BADGE_FULL, player_x, player_y - 18);
         } else if ev.max_chain_hit {
             self.show_badge(tile_ids::BADGE_MAX, player_x, player_y - 18);
         } else if ev.chain_awarded > 0 {
             self.show_badge(tile_ids::BADGE_CHAIN, player_x, player_y - 18);
-        } else if ev.energy_full {
-            self.show_badge(tile_ids::BADGE_FULL, player_x, player_y - 16);
         } else if ev.chapter_cleared {
             self.show_badge(tile_ids::BADGE_CLEAR, 120, 64);
         }

@@ -1,7 +1,7 @@
 //! Choreographed 2D Chapter scripts for full-width 240x160 GBA playfield.
 //!
-//! Every enemy wave is authored around 3-of-a-kind polarity chaining rhythm
-//! and pure 2D bullet-curtain readability (zero 3D camera gimmicks).
+//! Every enemy archetype is introduced in a clean solo wave before being combined
+//! into dual-polarity crossfire, and every wave respects 3-of-a-kind chaining rhythm.
 
 use crate::types::{Chapter, EnemyKind, Polarity};
 
@@ -57,8 +57,11 @@ const W: Polarity = Polarity::White;
 const B: Polarity = Polarity::Black;
 
 /// Chapter 1: IDEAL (Cloudbound Skyway & Orbital Carrier)
+/// Progressive introduction: Scouts -> Interceptors -> Solo Frigate -> Solo Curtain Cruiser ->
+/// Dual Crossfire Frigates -> Solo Spinner -> Mid-Boss + TurretPods -> Boss AETHER.
 pub const CH1_EVENTS: &[SpawnEvent] = &[
-    // Wave 1: Welcome Triplets (W x3 from left, then B x3 from right)
+    // Wave 1: Welcome Triplets (W x3 cleanly alone, then B x3 cleanly alone)
+    // Teaches polarity absorption, polarity flipping, and 3-of-a-kind chaining.
     SpawnEvent {
         frame: 45,
         kind: EnemyKind::Scout,
@@ -69,7 +72,7 @@ pub const CH1_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::Swoop { dir: 1 },
     },
     SpawnEvent {
-        frame: 60,
+        frame: 62,
         kind: EnemyKind::Scout,
         polarity: W,
         x: 48,
@@ -78,7 +81,7 @@ pub const CH1_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::Swoop { dir: 1 },
     },
     SpawnEvent {
-        frame: 75,
+        frame: 79,
         kind: EnemyKind::Scout,
         polarity: W,
         x: 48,
@@ -87,7 +90,7 @@ pub const CH1_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::Swoop { dir: 1 },
     },
     SpawnEvent {
-        frame: 135,
+        frame: 145,
         kind: EnemyKind::Scout,
         polarity: B,
         x: 192,
@@ -96,7 +99,7 @@ pub const CH1_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::Swoop { dir: -1 },
     },
     SpawnEvent {
-        frame: 150,
+        frame: 162,
         kind: EnemyKind::Scout,
         polarity: B,
         x: 192,
@@ -105,7 +108,7 @@ pub const CH1_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::Swoop { dir: -1 },
     },
     SpawnEvent {
-        frame: 165,
+        frame: 179,
         kind: EnemyKind::Scout,
         polarity: B,
         x: 192,
@@ -113,166 +116,181 @@ pub const CH1_EVENTS: &[SpawnEvent] = &[
         hp: 3,
         behavior: Behavior::Swoop { dir: -1 },
     },
-    // Wave 2: Twin Alternating Lanes (3 W on left, 3 B on right)
+    // Wave 2: Staggered Interceptor Columns (3 W on left first, then 3 B on right)
+    // Introduces Interceptor silhouette and aimed Orb cadence one polarity at a time.
     SpawnEvent {
-        frame: 250,
+        frame: 265,
         kind: EnemyKind::Interceptor,
         polarity: W,
-        x: 64,
+        x: 68,
         y: -12,
         hp: 4,
         behavior: Behavior::StraightDown,
     },
     SpawnEvent {
-        frame: 272,
+        frame: 290,
         kind: EnemyKind::Interceptor,
         polarity: W,
-        x: 64,
+        x: 68,
         y: -12,
         hp: 4,
         behavior: Behavior::StraightDown,
     },
     SpawnEvent {
-        frame: 294,
+        frame: 315,
         kind: EnemyKind::Interceptor,
         polarity: W,
-        x: 64,
+        x: 68,
         y: -12,
         hp: 4,
         behavior: Behavior::StraightDown,
     },
     SpawnEvent {
-        frame: 262,
+        frame: 355,
         kind: EnemyKind::Interceptor,
         polarity: B,
-        x: 176,
+        x: 172,
         y: -12,
         hp: 4,
         behavior: Behavior::StraightDown,
     },
     SpawnEvent {
-        frame: 284,
+        frame: 380,
         kind: EnemyKind::Interceptor,
         polarity: B,
-        x: 176,
+        x: 172,
         y: -12,
         hp: 4,
         behavior: Behavior::StraightDown,
     },
     SpawnEvent {
-        frame: 306,
+        frame: 405,
         kind: EnemyKind::Interceptor,
         polarity: B,
-        x: 176,
+        x: 172,
         y: -12,
         hp: 4,
         behavior: Behavior::StraightDown,
     },
-    // Wave 3: Crossfire Frigates + Escort Scouts
+    // Wave 3: Solo Frigate Introduction (center stage, no clutter)
+    // Teaches large armored ship + 3-way spread fan before dual crossfire.
     SpawnEvent {
-        frame: 410,
+        frame: 480,
+        kind: EnemyKind::Frigate,
+        polarity: W,
+        x: 120,
+        y: -20,
+        hp: 20,
+        behavior: Behavior::HoverFan { stop_y: 40 },
+    },
+    // Wave 4: Solo Curtain Cruiser Introduction + Delayed Escort Triplet
+    // Player sees a pure vertical bullet curtain first, then a clean opposite-color sweep.
+    SpawnEvent {
+        frame: 700,
+        kind: EnemyKind::Frigate,
+        polarity: B,
+        x: 120,
+        y: -20,
+        hp: 22,
+        behavior: Behavior::CurtainCruiser { stop_y: 36 },
+    },
+    SpawnEvent {
+        frame: 825,
+        kind: EnemyKind::Scout,
+        polarity: W,
+        x: 42,
+        y: -12,
+        hp: 3,
+        behavior: Behavior::Swoop { dir: 1 },
+    },
+    SpawnEvent {
+        frame: 845,
+        kind: EnemyKind::Scout,
+        polarity: W,
+        x: 42,
+        y: -12,
+        hp: 3,
+        behavior: Behavior::Swoop { dir: 1 },
+    },
+    SpawnEvent {
+        frame: 865,
+        kind: EnemyKind::Scout,
+        polarity: W,
+        x: 42,
+        y: -12,
+        hp: 3,
+        behavior: Behavior::Swoop { dir: 1 },
+    },
+    // Wave 5: First Dual-Polarity Crossfire Test (known Frigate pattern, now W + B together)
+    SpawnEvent {
+        frame: 960,
         kind: EnemyKind::Frigate,
         polarity: W,
         x: 66,
         y: -20,
-        hp: 22,
+        hp: 20,
         behavior: Behavior::HoverFan { stop_y: 38 },
     },
     SpawnEvent {
-        frame: 410,
+        frame: 960,
         kind: EnemyKind::Frigate,
         polarity: B,
         x: 174,
         y: -20,
-        hp: 22,
+        hp: 20,
         behavior: Behavior::HoverFan { stop_y: 38 },
     },
+    // Wave 6: Solo Spinner Introduction, then Paired Pinwheel
+    // Player reads 4-way rotating pinwheel solo before a second opposite-polarity Spinner joins.
     SpawnEvent {
-        frame: 455,
-        kind: EnemyKind::Scout,
+        frame: 1220,
+        kind: EnemyKind::Spinner,
         polarity: W,
-        x: 120,
-        y: -12,
-        hp: 3,
-        behavior: Behavior::SineRibbon { phase: 0 },
+        x: 84,
+        y: -14,
+        hp: 10,
+        behavior: Behavior::SpinnerPinwheel { stop_y: 44 },
     },
     SpawnEvent {
-        frame: 475,
-        kind: EnemyKind::Scout,
-        polarity: W,
-        x: 120,
-        y: -12,
-        hp: 3,
-        behavior: Behavior::SineRibbon { phase: 16 },
-    },
-    // Wave 4: Polarity Curtain Gate
-    SpawnEvent {
-        frame: 640,
-        kind: EnemyKind::Frigate,
+        frame: 1310,
+        kind: EnemyKind::Spinner,
         polarity: B,
-        x: 74,
-        y: -20,
-        hp: 24,
-        behavior: Behavior::CurtainCruiser { stop_y: 34 },
+        x: 164,
+        y: -14,
+        hp: 10,
+        behavior: Behavior::SpinnerPinwheel { stop_y: 44 },
     },
+    // Wave 7: Mid-Boss Gunship (enters solo first, then TurretPods flank 65 frames later)
     SpawnEvent {
-        frame: 670,
-        kind: EnemyKind::Frigate,
-        polarity: W,
-        x: 166,
-        y: -20,
-        hp: 24,
-        behavior: Behavior::CurtainCruiser { stop_y: 48 },
-    },
-    SpawnEvent {
-        frame: 710,
-        kind: EnemyKind::Scout,
-        polarity: B,
-        x: 38,
-        y: -12,
-        hp: 3,
-        behavior: Behavior::Swoop { dir: 1 },
-    },
-    SpawnEvent {
-        frame: 730,
-        kind: EnemyKind::Scout,
-        polarity: B,
-        x: 38,
-        y: -12,
-        hp: 3,
-        behavior: Behavior::Swoop { dir: 1 },
-    },
-    // Wave 5: Mid-Boss Twin-Core Gunship
-    SpawnEvent {
-        frame: 920,
+        frame: 1460,
         kind: EnemyKind::MidBoss,
         polarity: W,
         x: 120,
         y: -24,
-        hp: 72,
+        hp: 68,
         behavior: Behavior::MidBossGunship,
     },
     SpawnEvent {
-        frame: 925,
+        frame: 1525,
         kind: EnemyKind::TurretPod,
         polarity: W,
-        x: 56,
+        x: 52,
         y: -16,
-        hp: 16,
+        hp: 14,
         behavior: Behavior::HoverFan { stop_y: 46 },
     },
     SpawnEvent {
-        frame: 925,
+        frame: 1525,
         kind: EnemyKind::TurretPod,
         polarity: B,
-        x: 184,
+        x: 188,
         y: -16,
-        hp: 16,
+        hp: 14,
         behavior: Behavior::HoverFan { stop_y: 46 },
     },
-    // Wave 6: Pre-Boss Chain Rush
+    // Wave 8: Pre-Boss Chain Rush (clean W x3 then B x3 to charge Homing Lasers)
     SpawnEvent {
-        frame: 1340,
+        frame: 1840,
         kind: EnemyKind::Interceptor,
         polarity: W,
         x: 48,
@@ -281,7 +299,7 @@ pub const CH1_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::Swoop { dir: 1 },
     },
     SpawnEvent {
-        frame: 1354,
+        frame: 1856,
         kind: EnemyKind::Interceptor,
         polarity: W,
         x: 84,
@@ -290,7 +308,7 @@ pub const CH1_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::Swoop { dir: 1 },
     },
     SpawnEvent {
-        frame: 1368,
+        frame: 1872,
         kind: EnemyKind::Interceptor,
         polarity: W,
         x: 120,
@@ -299,7 +317,7 @@ pub const CH1_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::Swoop { dir: 1 },
     },
     SpawnEvent {
-        frame: 1415,
+        frame: 1918,
         kind: EnemyKind::Interceptor,
         polarity: B,
         x: 192,
@@ -308,7 +326,7 @@ pub const CH1_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::Swoop { dir: -1 },
     },
     SpawnEvent {
-        frame: 1429,
+        frame: 1934,
         kind: EnemyKind::Interceptor,
         polarity: B,
         x: 156,
@@ -317,7 +335,7 @@ pub const CH1_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::Swoop { dir: -1 },
     },
     SpawnEvent {
-        frame: 1443,
+        frame: 1950,
         kind: EnemyKind::Interceptor,
         polarity: B,
         x: 120,
@@ -325,27 +343,9 @@ pub const CH1_EVENTS: &[SpawnEvent] = &[
         hp: 3,
         behavior: Behavior::Swoop { dir: -1 },
     },
-    SpawnEvent {
-        frame: 1495,
-        kind: EnemyKind::Spinner,
-        polarity: W,
-        x: 70,
-        y: -14,
-        hp: 10,
-        behavior: Behavior::SpinnerPinwheel { stop_y: 42 },
-    },
-    SpawnEvent {
-        frame: 1495,
-        kind: EnemyKind::Spinner,
-        polarity: B,
-        x: 170,
-        y: -14,
-        hp: 10,
-        behavior: Behavior::SpinnerPinwheel { stop_y: 42 },
-    },
     // BOSS 1: AETHER
     SpawnEvent {
-        frame: 1740,
+        frame: 2040,
         kind: EnemyKind::BossEbios,
         polarity: W,
         x: 120,
@@ -356,8 +356,9 @@ pub const CH1_EVENTS: &[SpawnEvent] = &[
 ];
 
 /// Chapter 2: TRIAL (Iron Foundry & Polarity Gates)
+/// Cleanly introduces Armored Vanguards and Wall-Mounted SideTurrets before interlacing them.
 pub const CH2_EVENTS: &[SpawnEvent] = &[
-    // Wave 1: Armored Vanguard Trios
+    // Wave 1: Armored Vanguard Trios (B x3, then W x3)
     SpawnEvent {
         frame: 45,
         kind: EnemyKind::Vanguard,
@@ -368,7 +369,7 @@ pub const CH2_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::StraightDown,
     },
     SpawnEvent {
-        frame: 65,
+        frame: 68,
         kind: EnemyKind::Vanguard,
         polarity: B,
         x: 120,
@@ -377,7 +378,7 @@ pub const CH2_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::StraightDown,
     },
     SpawnEvent {
-        frame: 85,
+        frame: 91,
         kind: EnemyKind::Vanguard,
         polarity: B,
         x: 180,
@@ -395,7 +396,7 @@ pub const CH2_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::StraightDown,
     },
     SpawnEvent {
-        frame: 175,
+        frame: 178,
         kind: EnemyKind::Vanguard,
         polarity: W,
         x: 120,
@@ -404,7 +405,7 @@ pub const CH2_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::StraightDown,
     },
     SpawnEvent {
-        frame: 195,
+        frame: 201,
         kind: EnemyKind::Vanguard,
         polarity: W,
         x: 60,
@@ -412,9 +413,64 @@ pub const CH2_EVENTS: &[SpawnEvent] = &[
         hp: 8,
         behavior: Behavior::StraightDown,
     },
-    // Wave 2: Dual Alternating Pinwheel Spinners
+    // Wave 2: Side Wall Turret Introduction (left White wall first, then right Black wall, then interlaced)
     SpawnEvent {
         frame: 290,
+        kind: EnemyKind::TurretPod,
+        polarity: W,
+        x: 22,
+        y: -12,
+        hp: 10,
+        behavior: Behavior::SideTurret { aim_dir: 1 },
+    },
+    SpawnEvent {
+        frame: 325,
+        kind: EnemyKind::TurretPod,
+        polarity: W,
+        x: 22,
+        y: -12,
+        hp: 10,
+        behavior: Behavior::SideTurret { aim_dir: 1 },
+    },
+    SpawnEvent {
+        frame: 375,
+        kind: EnemyKind::TurretPod,
+        polarity: B,
+        x: 218,
+        y: -12,
+        hp: 10,
+        behavior: Behavior::SideTurret { aim_dir: -1 },
+    },
+    SpawnEvent {
+        frame: 410,
+        kind: EnemyKind::TurretPod,
+        polarity: B,
+        x: 218,
+        y: -12,
+        hp: 10,
+        behavior: Behavior::SideTurret { aim_dir: -1 },
+    },
+    SpawnEvent {
+        frame: 455,
+        kind: EnemyKind::TurretPod,
+        polarity: W,
+        x: 22,
+        y: -12,
+        hp: 10,
+        behavior: Behavior::SideTurret { aim_dir: 1 },
+    },
+    SpawnEvent {
+        frame: 485,
+        kind: EnemyKind::TurretPod,
+        polarity: B,
+        x: 218,
+        y: -12,
+        hp: 10,
+        behavior: Behavior::SideTurret { aim_dir: -1 },
+    },
+    // Wave 3: Dual Alternating Pinwheel Spinners + Chainable White Scout Ribbon
+    SpawnEvent {
+        frame: 565,
         kind: EnemyKind::Spinner,
         polarity: W,
         x: 68,
@@ -423,7 +479,7 @@ pub const CH2_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::SpinnerPinwheel { stop_y: 48 },
     },
     SpawnEvent {
-        frame: 290,
+        frame: 565,
         kind: EnemyKind::Spinner,
         polarity: B,
         x: 172,
@@ -432,7 +488,7 @@ pub const CH2_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::SpinnerPinwheel { stop_y: 48 },
     },
     SpawnEvent {
-        frame: 345,
+        frame: 625,
         kind: EnemyKind::Scout,
         polarity: W,
         x: 120,
@@ -441,7 +497,7 @@ pub const CH2_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::SineRibbon { phase: 0 },
     },
     SpawnEvent {
-        frame: 365,
+        frame: 647,
         kind: EnemyKind::Scout,
         polarity: W,
         x: 120,
@@ -450,98 +506,43 @@ pub const CH2_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::SineRibbon { phase: 32 },
     },
     SpawnEvent {
-        frame: 385,
+        frame: 669,
         kind: EnemyKind::Scout,
-        polarity: B,
+        polarity: W,
         x: 120,
         y: -12,
         hp: 4,
         behavior: Behavior::SineRibbon { phase: 64 },
     },
-    // Wave 3: Polarity Corridors (Side Wall Turrets)
-    SpawnEvent {
-        frame: 510,
-        kind: EnemyKind::TurretPod,
-        polarity: W,
-        x: 22,
-        y: -12,
-        hp: 10,
-        behavior: Behavior::SideTurret { aim_dir: 1 },
-    },
-    SpawnEvent {
-        frame: 540,
-        kind: EnemyKind::TurretPod,
-        polarity: B,
-        x: 218,
-        y: -12,
-        hp: 10,
-        behavior: Behavior::SideTurret { aim_dir: -1 },
-    },
-    SpawnEvent {
-        frame: 570,
-        kind: EnemyKind::TurretPod,
-        polarity: W,
-        x: 22,
-        y: -12,
-        hp: 10,
-        behavior: Behavior::SideTurret { aim_dir: 1 },
-    },
-    SpawnEvent {
-        frame: 600,
-        kind: EnemyKind::TurretPod,
-        polarity: B,
-        x: 218,
-        y: -12,
-        hp: 10,
-        behavior: Behavior::SideTurret { aim_dir: -1 },
-    },
-    SpawnEvent {
-        frame: 630,
-        kind: EnemyKind::TurretPod,
-        polarity: W,
-        x: 22,
-        y: -12,
-        hp: 10,
-        behavior: Behavior::SideTurret { aim_dir: 1 },
-    },
-    SpawnEvent {
-        frame: 660,
-        kind: EnemyKind::TurretPod,
-        polarity: B,
-        x: 218,
-        y: -12,
-        hp: 10,
-        behavior: Behavior::SideTurret { aim_dir: -1 },
-    },
-    // Wave 4: Mid-Boss Heavy Dreadnought
+    // Wave 4: Mid-Boss Heavy Dreadnought (solo entrance, then flanking Curtain Cruisers)
     SpawnEvent {
         frame: 840,
         kind: EnemyKind::MidBoss,
         polarity: B,
         x: 120,
         y: -24,
-        hp: 96,
+        hp: 92,
         behavior: Behavior::MidBossGunship,
     },
     SpawnEvent {
-        frame: 860,
+        frame: 900,
         kind: EnemyKind::Frigate,
         polarity: W,
         x: 52,
         y: -20,
-        hp: 22,
+        hp: 20,
         behavior: Behavior::CurtainCruiser { stop_y: 42 },
     },
     SpawnEvent {
-        frame: 860,
+        frame: 900,
         kind: EnemyKind::Frigate,
         polarity: B,
         x: 188,
         y: -20,
-        hp: 22,
+        hp: 20,
         behavior: Behavior::CurtainCruiser { stop_y: 42 },
     },
-    // Wave 5: Mirror Sine-Wave Swarms
+    // Wave 5: Mirror Sine-Wave Swarms + Chainable Vanguard Wedge
     SpawnEvent {
         frame: 1300,
         kind: EnemyKind::Interceptor,
@@ -608,7 +609,7 @@ pub const CH2_EVENTS: &[SpawnEvent] = &[
     SpawnEvent {
         frame: 1465,
         kind: EnemyKind::Vanguard,
-        polarity: B,
+        polarity: W,
         x: 120,
         y: -14,
         hp: 9,
@@ -637,7 +638,7 @@ pub const CH2_EVENTS: &[SpawnEvent] = &[
 
 /// Chapter 3: FAITH (Orbital Sanctum & Monolith)
 pub const CH3_EVENTS: &[SpawnEvent] = &[
-    // Wave 1: Diving Triplets
+    // Wave 1: Diving Triplets (W x3, then B x3)
     SpawnEvent {
         frame: 45,
         kind: EnemyKind::Interceptor,
@@ -648,7 +649,7 @@ pub const CH3_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::Swoop { dir: 1 },
     },
     SpawnEvent {
-        frame: 58,
+        frame: 59,
         kind: EnemyKind::Interceptor,
         polarity: W,
         x: 78,
@@ -657,7 +658,7 @@ pub const CH3_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::Swoop { dir: 1 },
     },
     SpawnEvent {
-        frame: 71,
+        frame: 73,
         kind: EnemyKind::Interceptor,
         polarity: W,
         x: 112,
@@ -666,7 +667,7 @@ pub const CH3_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::Swoop { dir: 1 },
     },
     SpawnEvent {
-        frame: 125,
+        frame: 130,
         kind: EnemyKind::Interceptor,
         polarity: B,
         x: 196,
@@ -675,7 +676,7 @@ pub const CH3_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::Swoop { dir: -1 },
     },
     SpawnEvent {
-        frame: 138,
+        frame: 144,
         kind: EnemyKind::Interceptor,
         polarity: B,
         x: 162,
@@ -684,7 +685,7 @@ pub const CH3_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::Swoop { dir: -1 },
     },
     SpawnEvent {
-        frame: 151,
+        frame: 158,
         kind: EnemyKind::Interceptor,
         polarity: B,
         x: 128,
@@ -692,14 +693,14 @@ pub const CH3_EVENTS: &[SpawnEvent] = &[
         hp: 5,
         behavior: Behavior::Swoop { dir: -1 },
     },
-    // Wave 2: Dual Woven Vortex Cruisers
+    // Wave 2: Dual Woven Vortex Cruisers (curtains read first, then center Spinner)
     SpawnEvent {
         frame: 250,
         kind: EnemyKind::Frigate,
         polarity: W,
         x: 60,
         y: -20,
-        hp: 26,
+        hp: 24,
         behavior: Behavior::CurtainCruiser { stop_y: 36 },
     },
     SpawnEvent {
@@ -708,11 +709,11 @@ pub const CH3_EVENTS: &[SpawnEvent] = &[
         polarity: B,
         x: 180,
         y: -20,
-        hp: 26,
+        hp: 24,
         behavior: Behavior::CurtainCruiser { stop_y: 36 },
     },
     SpawnEvent {
-        frame: 295,
+        frame: 330,
         kind: EnemyKind::Spinner,
         polarity: W,
         x: 120,
@@ -722,7 +723,7 @@ pub const CH3_EVENTS: &[SpawnEvent] = &[
     },
     // Wave 3: Gauntlet of Monolith Nodes
     SpawnEvent {
-        frame: 470,
+        frame: 490,
         kind: EnemyKind::Spinner,
         polarity: B,
         x: 58,
@@ -731,7 +732,7 @@ pub const CH3_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::SpinnerPinwheel { stop_y: 42 },
     },
     SpawnEvent {
-        frame: 495,
+        frame: 515,
         kind: EnemyKind::Spinner,
         polarity: W,
         x: 120,
@@ -740,7 +741,7 @@ pub const CH3_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::SpinnerPinwheel { stop_y: 34 },
     },
     SpawnEvent {
-        frame: 520,
+        frame: 540,
         kind: EnemyKind::Spinner,
         polarity: B,
         x: 182,
@@ -749,7 +750,7 @@ pub const CH3_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::SpinnerPinwheel { stop_y: 42 },
     },
     SpawnEvent {
-        frame: 560,
+        frame: 585,
         kind: EnemyKind::TurretPod,
         polarity: W,
         x: 22,
@@ -758,7 +759,7 @@ pub const CH3_EVENTS: &[SpawnEvent] = &[
         behavior: Behavior::SideTurret { aim_dir: 1 },
     },
     SpawnEvent {
-        frame: 585,
+        frame: 615,
         kind: EnemyKind::TurretPod,
         polarity: B,
         x: 218,
@@ -766,9 +767,9 @@ pub const CH3_EVENTS: &[SpawnEvent] = &[
         hp: 12,
         behavior: Behavior::SideTurret { aim_dir: -1 },
     },
-    // Wave 4: Mid-Boss Shadow Rival
+    // Wave 4: Solo Duel vs Shadow Rival Ace (RivalKarasu)
     SpawnEvent {
-        frame: 770,
+        frame: 790,
         kind: EnemyKind::RivalKarasu,
         polarity: B,
         x: 120,

@@ -27,6 +27,7 @@ pub enum Sfx {
     Chain,
     PlayerHit,
     Warning,
+    ChargeFull,
 }
 
 pub struct AudioPlayer<'gba> {
@@ -210,11 +211,12 @@ impl<'gba> AudioPlayer<'gba> {
                 ch.volume(vol);
                 self.fx_channel = self.mixer.play_sound(ch);
             }
-            Sfx::Explode | Sfx::Chain | Sfx::PlayerHit | Sfx::Warning => {
+            Sfx::Explode | Sfx::Chain | Sfx::PlayerHit | Sfx::Warning | Sfx::ChargeFull => {
                 let (data, vol) = match sfx {
                     Sfx::Explode => (assets::SFX_EXPLODE, num!(0.44)),
                     Sfx::Chain => (assets::SFX_CHAIN, num!(0.48)),
                     Sfx::PlayerHit => (assets::SFX_PLAYER_HIT, num!(0.54)),
+                    Sfx::ChargeFull => (assets::SFX_FULL, num!(0.50)),
                     _ => (assets::SFX_WARNING, num!(0.50)),
                 };
                 let mut prev = self.event_channel.take();

@@ -15,8 +15,8 @@ use agb::display::{
     GraphicsFrame, Priority,
 };
 use polar_core::{
-    cos256, rank_letter, sin256, track_name, BulletStyle, Chapter, Difficulty, EnemyKind,
-    GameState, Polarity, SaveData, FP_SHIFT, MAX_ENERGY, MAX_HOMING_STOCKS, PLAYFIELD_W,
+    rank_letter, sin256, track_name, BulletStyle, Chapter, Difficulty, EnemyKind, GameState,
+    Polarity, SaveData, TacticalCue, FP_SHIFT, MAX_ENERGY, PLAYFIELD_W,
 };
 
 use crate::assets::{backgrounds, sprites};
@@ -29,7 +29,7 @@ const CACHE_LEN: usize = (SCREEN_TILES_W * SCREEN_TILES_H) as usize;
 const TILE_BLANK: u16 = 0xFFFE;
 const TILE_UNKNOWN: u16 = 0xFFFF;
 
-/// Precomputed `floor((energy * 48) / 72)` for the 6-tile (48 px) top laser gauge (zero division!).
+/// Precomputed `floor((energy * 48) / MAX_ENERGY)` for the 6-tile (48 px) top laser gauge (zero division!).
 const ENERGY_TO_PX: [u8; (MAX_ENERGY as usize) + 1] = {
     let mut lut = [0u8; (MAX_ENERGY as usize) + 1];
     let mut i = 0usize;
@@ -55,6 +55,7 @@ enum BannerState {
     ChapterBanner,
     BossWarning(bool),
     BossHud,
+    Cue(TacticalCue, bool),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -233,7 +234,7 @@ pub struct Renderer {
     pub bg_near: CachedBg,
     pub bg_hud: CachedBg,
     pub bg_overlay: CachedBg,
-    player_vram: [SpriteVram; 8],
+    player_vram: [SpriteVram; 10],
     shot_vram: [SpriteVram; 4],
     bullet_vram: [SpriteVram; 12],
     enemy16_vram: [SpriteVram; 12],
@@ -326,7 +327,7 @@ impl Renderer {
 
         let diff = Difficulty::from_u8(save.difficulty);
         let bgm_label = if save.bgm_muted {
-            "OFF"
+            "Off"
         } else {
             track_name(save.bgm_track)
         };
@@ -334,21 +335,23 @@ impl Renderer {
 
         draw_menu_row(
             &mut self.bg_hud,
-            5,
+            4,
             9,
-            "PLAY ARCADE",
+            "Play Arcade",
             None,
             selected == 0,
             blink,
+            false,
         );
         draw_menu_row(
             &mut self.bg_hud,
-            5,
+            4,
             10,
-            "CHAPTER",
+            "Chapter",
             Some(chosen_chapter.short_name()),
             selected == 1,
             blink,
+            true,
         );
         if ch_rec.cleared {
             self.bg_hud.set_tile(24, 10, tile_ids::TILE_STAR);
@@ -365,33 +368,38 @@ impl Renderer {
         }
         draw_menu_row(
             &mut self.bg_hud,
-            5,
+            4,
             11,
-            "MODE",
+            "Mode",
             Some(diff.label()),
             selected == 2,
             blink,
+            true,
         );
         draw_menu_row(
             &mut self.bg_hud,
-            5,
+            4,
             12,
             "BGM",
             Some(bgm_label),
             selected == 3,
             blink,
+            true,
         );
         draw_menu_row(
             &mut self.bg_hud,
-            5,
+            4,
             13,
-            "CONTROLS",
+            "How to Play",
             None,
             selected == 4,
             blink,
+            false,
         );
 
-        draw_text(&mut self.bg_hud, 5, 15, "HI SCORE", FontColor::Cyan);
+        draw_divider(&mut self.bg_hud, 4, 25, 14);
+
+        draw_text(&mut self.bg_hud, 5, 15, "Hi Score", FontColor::Cyan);
         draw_u32_right(
             &mut self.bg_hud,
             15,
@@ -401,7 +409,7 @@ impl Renderer {
             FontColor::Ivory,
         );
 
-        draw_text(&mut self.bg_hud, 5, 16, "MAX CHAIN", FontColor::Crimson);
+        draw_text(&mut self.bg_hud, 5, 16, "Max Chain", FontColor::Crimson);
         draw_u32_right(
             &mut self.bg_hud,
             16,
@@ -413,85 +421,97 @@ impl Renderer {
 
         draw_text(
             &mut self.bg_hud,
-            4,
-            17,
-            "A:FIRE B/L:POL R:HOM",
+            3,
+            19,
+            "A:Play  L/R:Opt  Sel:BGM",
             FontColor::Ivory,
         );
     }
 
     pub fn draw_controls_overlay(&mut self) {
-        draw_box(&mut self.bg_overlay, 2, 2, 26, 16, &tile_ids::MODAL_CARD);
-        draw_text(&mut self.bg_overlay, 8, 3, "COMBAT MANUAL", FontColor::Gold);
-        draw_text(
-            &mut self.bg_overlay,
-            4,
-            5,
-            "DPAD  MOVE FIGHTER",
-            FontColor::Ivory,
-        );
-        draw_text(
-            &mut self.bg_overlay,
-            4,
-            6,
-            "A     TWIN LASER",
-            FontColor::Ivory,
-        );
-        draw_text(
-            &mut self.bg_overlay,
-            4,
-            7,
-            "B / L SWITCH POLARITY",
-            FontColor::Cyan,
-        );
-        draw_text(
-            &mut self.bg_overlay,
-            4,
-            8,
-            "R     HOMING LASERS",
-            FontColor::Crimson,
-        );
-        draw_text(
-            &mut self.bg_overlay,
-            4,
-            9,
-            "SEL   CYCLE BGM TRACK",
-            FontColor::Ivory,
-        );
-        draw_text(
-            &mut self.bg_overlay,
-            4,
-            10,
-            "START PAUSE MISSION",
-            FontColor::Ivory,
-        );
+        draw_box(&mut self.bg_overlay, 1, 1, 28, 18, &tile_ids::MODAL_CARD);
+        draw_text_centered(&mut self.bg_overlay, 15, 2, "How to Play", FontColor::Gold);
+        draw_divider(&mut self.bg_overlay, 2, 27, 3);
 
         draw_text(
             &mut self.bg_overlay,
+            3,
             4,
-            12,
-            "SAME COLOR: ABSORB!",
+            "D-Pad  Move fighter",
+            FontColor::Ivory,
+        );
+        draw_text(
+            &mut self.bg_overlay,
+            3,
+            5,
+            "A      Twin laser",
+            FontColor::Ivory,
+        );
+        draw_text(
+            &mut self.bg_overlay,
+            3,
+            6,
+            "B / L  Flip polarity",
             FontColor::Cyan,
         );
         draw_text(
             &mut self.bg_overlay,
-            4,
-            13,
-            "OPPOSITE:   2X DAMAGE",
-            FontColor::Crimson,
-        );
-        draw_text(
-            &mut self.bg_overlay,
-            4,
-            14,
-            "3 SAME KILLS = CHAIN!",
+            3,
+            7,
+            "R      Homing ultimate",
             FontColor::Gold,
         );
         draw_text(
             &mut self.bg_overlay,
-            7,
+            3,
+            8,
+            "Sel    Switch BGM track",
+            FontColor::Ivory,
+        );
+        draw_text(
+            &mut self.bg_overlay,
+            3,
+            9,
+            "Start  Pause mission",
+            FontColor::Ivory,
+        );
+
+        draw_divider(&mut self.bg_overlay, 2, 27, 10);
+
+        draw_text(
+            &mut self.bg_overlay,
+            3,
+            11,
+            "Same color shot = Absorb",
+            FontColor::Cyan,
+        );
+        draw_text(
+            &mut self.bg_overlay,
+            3,
+            12,
+            "Other shot/ship = Dodge!",
+            FontColor::Crimson,
+        );
+        draw_text(
+            &mut self.bg_overlay,
+            3,
+            13,
+            "3 same kills = Chain+Chg",
+            FontColor::Gold,
+        );
+        draw_text(
+            &mut self.bg_overlay,
+            3,
+            14,
+            "Full bar -> R: Overdrive",
+            FontColor::Gold,
+        );
+
+        draw_text_centered(
+            &mut self.bg_overlay,
+            15,
             16,
-            "PRESS A/B TO CLOSE",
+            "Press A or B to close",
             FontColor::Ivory,
         );
     }
@@ -625,36 +645,58 @@ impl Renderer {
             self.bg_hud.set_tile(x, 0, tile_ids::TILE_DARK_WELL);
         }
         self.bg_hud.set_tile(0, 0, tile_ids::TILE_LIFE_ICON);
-        draw_text(&mut self.bg_hud, 1, 0, "X", FontColor::Ivory);
+        self.bg_hud.set_tile(2, 0, tile_ids::TILE_HUD_SEP);
+        self.bg_hud.set_tile(10, 0, tile_ids::TILE_HUD_SEP);
+        self.bg_hud.set_tile(17, 0, tile_ids::TILE_HUD_SEP);
     }
 
-    /// Dirty-tracked slim top HUD + obvious charged-up laser indicator + optional boss bar.
+    /// Dirty-tracked slim top HUD + unmistakable full-charge indicator + tactical cues & boss bar.
     pub fn draw_play_dynamic(&mut self, game: &GameState, _save: &SaveData, fx: &FxState) {
         let c = &mut self.hud_cache;
         let force = !c.valid;
 
-        // 1. Lives digit (`x = 2`, compact `ship X3`)
+        // 1. Lives icon & count (`x = 0..=1`, crimson warning when at final life)
         if force || c.lives != game.lives {
             c.lives = game.lives;
+            let low = game.lives <= 1;
+            self.bg_hud.set_tile(
+                0,
+                0,
+                if low {
+                    tile_ids::TILE_LIFE_LOW
+                } else {
+                    tile_ids::TILE_LIFE_ICON
+                },
+            );
             let digit = b'0' + game.lives.min(9);
-            self.bg_hud
-                .set_tile(2, 0, tile_ids::glyph_tile(digit, FontColor::Cyan));
+            self.bg_hud.set_tile(
+                1,
+                0,
+                tile_ids::glyph_tile(
+                    digit,
+                    if low {
+                        FontColor::Crimson
+                    } else {
+                        FontColor::Cyan
+                    },
+                ),
+            );
         }
 
-        // 2. Score (`x = 4..=10`, 7 digits right-aligned)
+        // 2. Score (`x = 3..=9`, 7 digits right-aligned)
         if force || c.score != fx.displayed_score {
             c.score = fx.displayed_score;
             draw_u32_right(
                 &mut self.bg_hud,
-                4,
-                10,
+                3,
+                9,
                 0,
                 fx.displayed_score,
                 FontColor::Ivory,
             );
         }
 
-        // 3. 3-Slot Chain Tracker (`x = 12..=14`) + Chain Multiplier (`x = 15..=17`)
+        // 3. 3-Slot Chain Tracker (`x = 11..=13`) + Chain Multiplier (`x = 14..=16`)
         if force || c.chain_slots != game.chain_slots {
             c.chain_slots = game.chain_slots;
             for s in 0..3i32 {
@@ -663,35 +705,35 @@ impl Renderer {
                     Some(Polarity::White) => tile_ids::TILE_CHAIN_WHITE,
                     Some(Polarity::Black) => tile_ids::TILE_CHAIN_BLACK,
                 };
-                self.bg_hud.set_tile(12 + s, 0, t);
+                self.bg_hud.set_tile(11 + s, 0, t);
             }
         }
         if force || c.chain_count != game.chain_count {
             c.chain_count = game.chain_count;
             if game.chain_count > 0 {
                 let n = (game.chain_count as u32).min(99);
-                draw_text(&mut self.bg_hud, 15, 0, "X", FontColor::Gold);
+                draw_text(&mut self.bg_hud, 14, 0, "x", FontColor::Gold);
                 if n < 10 {
                     self.bg_hud.set_tile(
-                        16,
+                        15,
                         0,
                         tile_ids::glyph_tile(b'0' + (n as u8), FontColor::Gold),
                     );
-                    self.bg_hud.set_tile(17, 0, tile_ids::TILE_DARK_WELL);
+                    self.bg_hud.set_tile(16, 0, tile_ids::TILE_DARK_WELL);
                 } else {
-                    draw_u32_right(&mut self.bg_hud, 16, 17, 0, n, FontColor::Gold);
+                    draw_u32_right(&mut self.bg_hud, 15, 16, 0, n, FontColor::Gold);
                 }
             } else {
-                for x in 15..=17 {
+                for x in 14..=16 {
                     self.bg_hud.set_tile(x, 0, tile_ids::TILE_DARK_WELL);
                 }
             }
         }
 
-        // 4. Polarity Emblem (`x = 19`) + 6-tile Laser Gauge (`x = 20..=25`) + Pulsing `R!` Charge Prompt (`x = 26..=29`)
+        // 4. Polarity Emblem (`x = 18`) + 6-tile Gauge (`x = 19..=24`) + Charge Prompt (`x = 25..=29`)
         let stocks = game.homing_stocks();
-        let is_max = stocks >= MAX_HOMING_STOCKS;
-        let pulse = if stocks > 0 {
+        let is_max = game.is_energy_full();
+        let pulse = if is_max {
             ((fx.tick >> 3) & 1) == 0
         } else {
             false
@@ -705,71 +747,71 @@ impl Renderer {
             } else {
                 tile_ids::TILE_POL_BLACK
             };
-            self.bg_hud.set_tile(19, 0, icon);
+            self.bg_hud.set_tile(18, 0, icon);
         }
 
         if force || pol_changed || c.energy != game.energy || c.charge_pulse != pulse {
             c.energy = game.energy;
             c.charge_pulse = pulse;
 
-            let fill_px = ENERGY_TO_PX[(game.energy as usize).min(MAX_ENERGY as usize)] as i32;
-            // Gauge turns electric GOLD when charged (>= 1 stock), and flashes GOLD <-> POLARITY at MAX!
-            let gauge_base = if is_max {
-                if pulse {
-                    tile_ids::TILE_GAUGE_GOLD_BASE
-                } else if game.polarity == Polarity::White {
+            if is_max {
+                // FULL CHARGE: blazing animated Gold <-> White-Gold bar!
+                let full_tile = if pulse {
+                    tile_ids::TILE_GAUGE_MAX_FLASH
+                } else {
+                    tile_ids::TILE_GAUGE_GOLD_BASE + 8
+                };
+                for seg in 0..6i32 {
+                    self.bg_hud.set_tile(19 + seg, 0, full_tile);
+                }
+                let col = if pulse {
+                    FontColor::Ivory
+                } else {
+                    FontColor::Gold
+                };
+                draw_text(&mut self.bg_hud, 25, 0, "R:MAX", col);
+            } else {
+                // Charging: clean polarity-colored fill with dark track for exact progress read
+                let fill_px = ENERGY_TO_PX[(game.energy as usize).min(MAX_ENERGY as usize)] as i32;
+                let gauge_base = if game.polarity == Polarity::White {
                     tile_ids::TILE_GAUGE_WHITE_BASE
                 } else {
                     tile_ids::TILE_GAUGE_BLACK_BASE
+                };
+                for seg in 0..6i32 {
+                    let seg_fill = (fill_px - (seg << 3)).clamp(0, 8) as usize;
+                    self.bg_hud.set_tile(19 + seg, 0, gauge_base + seg_fill);
                 }
-            } else if stocks > 0 {
-                tile_ids::TILE_GAUGE_GOLD_BASE
-            } else if game.polarity == Polarity::White {
-                tile_ids::TILE_GAUGE_WHITE_BASE
-            } else {
-                tile_ids::TILE_GAUGE_BLACK_BASE
-            };
 
-            for seg in 0..6i32 {
-                let seg_fill = (fill_px - (seg << 3)).clamp(0, 8) as usize;
-                self.bg_hud.set_tile(20 + seg, 0, gauge_base + seg_fill);
-            }
-
-            if is_max {
-                let col = if pulse {
-                    FontColor::Gold
-                } else {
-                    FontColor::Ivory
-                };
-                draw_text(&mut self.bg_hud, 26, 0, "RMAX", col);
-            } else if stocks > 0 {
-                let col = if pulse {
-                    FontColor::Gold
-                } else {
-                    FontColor::Cyan
-                };
-                draw_text(&mut self.bg_hud, 26, 0, "R!", col);
-                if stocks < 10 {
+                if stocks > 0 {
+                    let col = if game.polarity == Polarity::White {
+                        FontColor::Cyan
+                    } else {
+                        FontColor::Crimson
+                    };
+                    self.bg_hud.set_tile(25, 0, tile_ids::TILE_DARK_WELL);
+                    draw_text(&mut self.bg_hud, 26, 0, "R:", FontColor::Gold);
                     self.bg_hud
-                        .set_tile(28, 0, tile_ids::glyph_tile(b'0' + stocks, col));
+                        .set_tile(28, 0, tile_ids::glyph_tile(b'0' + stocks.min(9), col));
                     self.bg_hud.set_tile(29, 0, tile_ids::TILE_DARK_WELL);
                 } else {
-                    draw_u32_right(&mut self.bg_hud, 28, 29, 0, stocks as u32, col);
-                }
-            } else {
-                for x in 26..=29 {
-                    self.bg_hud.set_tile(x, 0, tile_ids::TILE_DARK_WELL);
+                    for x in 25..=29 {
+                        self.bg_hud.set_tile(x, 0, tile_ids::TILE_DARK_WELL);
+                    }
                 }
             }
         }
 
-        // 5. Centered Playfield Banner / Boss Warning / Slim Row-1 Boss HP Bar
+        // 5. Centered Playfield Banner / Boss Warning / Slim Row-1 Boss Bar or Tactical Cue
         let desired_banner = if game.boss_warning_timer > 0 {
             BannerState::BossWarning(((fx.tick >> 3) & 1) == 0)
         } else if game.boss_active {
             BannerState::BossHud
         } else if game.banner_timer > 0 {
             BannerState::ChapterBanner
+        } else if game.cue != TacticalCue::None && game.cue_timer > 0 {
+            let cue_flash = game.cue == TacticalCue::MaxReady && ((fx.tick >> 3) & 1) == 0;
+            BannerState::Cue(game.cue, cue_flash)
         } else {
             BannerState::None
         };
@@ -781,15 +823,20 @@ impl Renderer {
                         desired_banner,
                         BannerState::ChapterBanner | BannerState::BossWarning(_)
                     ) {
-                        for y in 8..11 {
-                            for x in 6..24 {
+                        for y in 7..12 {
+                            for x in 4..26 {
                                 self.bg_hud.clear_tile(x, y);
                             }
                         }
                     }
                 }
-                BannerState::BossHud => {
-                    if desired_banner != BannerState::BossHud {
+                BannerState::BossHud | BannerState::Cue(_, _) => {
+                    let clear_row1 = match (c.banner, desired_banner) {
+                        (BannerState::Cue(prev, _), BannerState::Cue(next, _)) => prev != next,
+                        (BannerState::BossHud, BannerState::BossHud) => false,
+                        _ => true,
+                    };
+                    if clear_row1 {
                         for x in 0..SCREEN_TILES_W {
                             self.bg_hud.clear_tile(x, 1);
                         }
@@ -811,11 +858,11 @@ impl Renderer {
                         self.bg_hud.set_tile(x, 10, haz);
                         self.bg_hud.set_tile(x, 9, tile_ids::TILE_SOLID_BLACK);
                     }
-                    draw_text(
+                    draw_text_centered(
                         &mut self.bg_hud,
-                        8,
+                        15,
                         9,
-                        "WARNING: BOSS!",
+                        "Warning: Boss!",
                         if flash {
                             FontColor::Gold
                         } else {
@@ -824,20 +871,26 @@ impl Renderer {
                     );
                 }
                 BannerState::ChapterBanner => {
-                    for x in 7..23 {
-                        self.bg_hud.set_tile(x, 8, tile_ids::TILE_DARK_WELL);
-                        self.bg_hud.set_tile(x, 9, tile_ids::TILE_DARK_WELL);
-                    }
-                    draw_text(
+                    draw_box(&mut self.bg_hud, 4, 7, 22, 5, &tile_ids::MODAL_CARD);
+                    draw_text_centered(
                         &mut self.bg_hud,
-                        10,
+                        15,
                         8,
                         game.chapter.name(),
                         FontColor::Gold,
                     );
-                    draw_text(&mut self.bg_hud, 9, 9, "GET READY!!", FontColor::Cyan);
+                    draw_text_centered(
+                        &mut self.bg_hud,
+                        15,
+                        10,
+                        game.chapter.subtitle(),
+                        FontColor::Cyan,
+                    );
                 }
                 BannerState::BossHud => {
+                    for x in 0..SCREEN_TILES_W {
+                        self.bg_hud.set_tile(x, 1, tile_ids::TILE_CUE_BG);
+                    }
                     draw_text(
                         &mut self.bg_hud,
                         1,
@@ -847,6 +900,42 @@ impl Renderer {
                     );
                     c.boss_hp = -1;
                     c.boss_secs = u16::MAX;
+                }
+                BannerState::Cue(cue, flash) => {
+                    let msg = cue.text();
+                    let len = msg.len() as i32;
+                    let start_x = ((SCREEN_TILES_W - len) / 2).clamp(1, 28);
+                    let pill_l = (start_x - 1).max(0);
+                    let pill_r = (start_x + len).min(SCREEN_TILES_W - 1);
+                    for x in 0..SCREEN_TILES_W {
+                        if x >= pill_l && x <= pill_r {
+                            self.bg_hud.set_tile(x, 1, tile_ids::TILE_DARK_WELL);
+                        } else {
+                            self.bg_hud.clear_tile(x, 1);
+                        }
+                    }
+                    let color = match cue {
+                        TacticalCue::MaxReady => {
+                            let cap_col = if flash {
+                                FontColor::Gold
+                            } else {
+                                FontColor::Ivory
+                            };
+                            self.bg_hud
+                                .set_tile(pill_l, 1, tile_ids::glyph_tile(b'>', cap_col));
+                            self.bg_hud
+                                .set_tile(pill_r, 1, tile_ids::glyph_tile(b'<', cap_col));
+                            if flash {
+                                FontColor::Ivory
+                            } else {
+                                FontColor::Gold
+                            }
+                        }
+                        TacticalCue::DodgeHulls => FontColor::Crimson,
+                        TacticalCue::ChainTrio => FontColor::Gold,
+                        _ => FontColor::Cyan,
+                    };
+                    draw_text(&mut self.bg_hud, start_x, 1, msg, color);
                 }
                 BannerState::None => {}
             }
@@ -895,173 +984,190 @@ impl Renderer {
         self.pause_cache = next;
 
         if first_open {
-            draw_box(&mut self.bg_overlay, 5, 4, 20, 12, &tile_ids::MODAL_CARD);
-            draw_text(&mut self.bg_overlay, 12, 5, "PAUSED", FontColor::Gold);
-            draw_text(
+            draw_box(&mut self.bg_overlay, 4, 3, 22, 14, &tile_ids::MODAL_CARD);
+            draw_text_centered(&mut self.bg_overlay, 15, 4, "Paused", FontColor::Gold);
+            draw_divider(&mut self.bg_overlay, 5, 24, 5);
+            draw_divider(&mut self.bg_overlay, 5, 24, 13);
+            draw_text_centered(
                 &mut self.bg_overlay,
-                8,
-                13,
-                "B/START:RESUME",
+                15,
+                14,
+                "B / Start : Resume",
                 FontColor::Cyan,
             );
         }
 
         let bgm_val = if save.bgm_muted {
-            "OFF"
+            "Off"
         } else {
             track_name(save.bgm_track)
         };
-        let sfx_val = if save.sfx_muted { "OFF" } else { "ON" };
+        let sfx_val = if save.sfx_muted { "Off" } else { "On" };
 
         draw_menu_row(
             &mut self.bg_overlay,
+            6,
             7,
-            7,
-            "RESUME",
+            "Resume",
             None,
             selected == 0,
             blink,
+            false,
         );
         draw_menu_row(
             &mut self.bg_overlay,
-            7,
+            6,
             8,
             "BGM",
             Some(bgm_val),
             selected == 1,
             blink,
+            true,
         );
         draw_menu_row(
             &mut self.bg_overlay,
-            7,
+            6,
             9,
             "SFX",
             Some(sfx_val),
             selected == 2,
             blink,
+            true,
         );
         draw_menu_row(
             &mut self.bg_overlay,
-            7,
+            6,
             10,
-            "RESTART",
+            "Restart",
             None,
             selected == 3,
             blink,
+            false,
         );
         draw_menu_row(
             &mut self.bg_overlay,
-            7,
+            6,
             11,
-            "TITLE",
+            "Title",
             None,
             selected == 4,
             blink,
+            false,
         );
     }
 
     pub fn draw_chapter_clear_overlay(&mut self, game: &GameState, final_victory: bool) {
-        draw_box(&mut self.bg_overlay, 5, 3, 20, 14, &tile_ids::MODAL_CARD);
+        draw_box(&mut self.bg_overlay, 4, 2, 22, 16, &tile_ids::MODAL_CARD);
         if final_victory {
-            draw_text(&mut self.bg_overlay, 8, 4, "ALL CLEAR!!", FontColor::Gold);
+            draw_text_centered(&mut self.bg_overlay, 15, 3, "All Clear!!", FontColor::Gold);
         } else {
-            draw_text(&mut self.bg_overlay, 8, 4, "STAGE CLEAR!", FontColor::Gold);
+            draw_text_centered(&mut self.bg_overlay, 15, 3, "Stage Clear!", FontColor::Gold);
         }
-        draw_text(
+        draw_text_centered(
             &mut self.bg_overlay,
-            9,
-            5,
+            15,
+            4,
             game.chapter.name(),
             FontColor::Cyan,
         );
+        draw_divider(&mut self.bg_overlay, 5, 24, 5);
 
-        draw_text(&mut self.bg_overlay, 7, 7, "SCORE", FontColor::Ivory);
+        draw_text(&mut self.bg_overlay, 6, 7, "Score", FontColor::Ivory);
         draw_u32_right(
             &mut self.bg_overlay,
             14,
-            22,
+            23,
             7,
             game.chapter_score(),
             FontColor::Ivory,
         );
 
-        draw_text(&mut self.bg_overlay, 7, 8, "MAX CHAIN", FontColor::Ivory);
+        draw_text(&mut self.bg_overlay, 6, 8, "Max Chain", FontColor::Ivory);
         draw_u32_right(
             &mut self.bg_overlay,
             18,
-            22,
+            23,
             8,
             game.chapter_max_chain as u32,
             FontColor::Gold,
         );
 
-        draw_text(&mut self.bg_overlay, 7, 9, "ABSORBED", FontColor::Cyan);
+        draw_text(&mut self.bg_overlay, 6, 9, "Absorbed", FontColor::Cyan);
         draw_u32_right(
             &mut self.bg_overlay,
             17,
-            22,
+            23,
             9,
             game.chapter_absorbed,
             FontColor::Cyan,
         );
 
-        draw_text(&mut self.bg_overlay, 7, 11, "RANK GRADE", FontColor::Gold);
+        draw_divider(&mut self.bg_overlay, 5, 24, 10);
+
+        draw_text(&mut self.bg_overlay, 6, 12, "Rank Grade", FontColor::Gold);
+        self.bg_overlay.set_tile(21, 12, tile_ids::TILE_STAR);
         draw_text(
             &mut self.bg_overlay,
-            21,
-            11,
+            22,
+            12,
             rank_letter(game.chapter_rank()),
             FontColor::Gold,
         );
 
+        draw_divider(&mut self.bg_overlay, 5, 24, 14);
+
         if final_victory {
-            draw_text(
+            draw_text_centered(
                 &mut self.bg_overlay,
-                8,
-                14,
-                "A:TITLE SCREEN",
+                15,
+                15,
+                "A: Title Screen",
                 FontColor::Ivory,
             );
         } else {
-            draw_text(
+            draw_text_centered(
                 &mut self.bg_overlay,
-                7,
-                14,
-                "A:NEXT CHAPTER",
+                15,
+                15,
+                "A: Next Chapter",
                 FontColor::Cyan,
             );
         }
     }
 
     pub fn draw_game_over_overlay(&mut self, game: &GameState, is_new_best: bool) {
-        draw_box(&mut self.bg_overlay, 6, 4, 18, 12, &tile_ids::MODAL_CARD);
-        draw_text(&mut self.bg_overlay, 10, 5, "GAME OVER", FontColor::Crimson);
+        draw_box(&mut self.bg_overlay, 5, 3, 20, 14, &tile_ids::MODAL_CARD);
+        draw_text_centered(&mut self.bg_overlay, 15, 4, "Game Over", FontColor::Crimson);
         if is_new_best {
-            draw_text(&mut self.bg_overlay, 9, 6, "NEW RECORD!", FontColor::Gold);
+            draw_text_centered(&mut self.bg_overlay, 15, 5, "New Record!", FontColor::Gold);
+            draw_divider(&mut self.bg_overlay, 6, 23, 6);
+        } else {
+            draw_divider(&mut self.bg_overlay, 6, 23, 5);
         }
 
-        draw_text(&mut self.bg_overlay, 8, 8, "SCORE", FontColor::Ivory);
+        draw_text(&mut self.bg_overlay, 7, 8, "Score", FontColor::Ivory);
         draw_u32_right(
             &mut self.bg_overlay,
             14,
-            21,
+            22,
             8,
             game.score,
             FontColor::Ivory,
         );
 
-        draw_text(&mut self.bg_overlay, 8, 9, "CHAIN", FontColor::Gold);
+        draw_text(&mut self.bg_overlay, 7, 9, "Max Chain", FontColor::Gold);
         draw_u32_right(
             &mut self.bg_overlay,
-            16,
-            21,
+            17,
+            22,
             9,
             game.max_chain as u32,
             FontColor::Gold,
         );
 
-        draw_text(&mut self.bg_overlay, 8, 11, "A:RETRY", FontColor::Cyan);
-        draw_text(&mut self.bg_overlay, 8, 13, "B:TITLE", FontColor::Ivory);
+        draw_divider(&mut self.bg_overlay, 6, 23, 11);
+        draw_text(&mut self.bg_overlay, 7, 13, "A:Retry", FontColor::Cyan);
+        draw_text(&mut self.bg_overlay, 16, 13, "B:Title", FontColor::Ivory);
     }
 
     // =========================================================================
@@ -1088,6 +1194,19 @@ impl Renderer {
         self.bg_overlay.show(frame);
 
         if mode == ScreenMode::Title {
+            // Subtle flanking dual-polarity fighters gently bobbing on the title margins
+            let bob_l = (sin256((fx.tick.wrapping_mul(3)) as u8) * 3) >> 8;
+            let bob_r = (sin256((fx.tick.wrapping_mul(3).wrapping_add(128)) as u8) * 3) >> 8;
+            let mut left_ship = Object::new(self.player_vram[0].clone());
+            left_ship
+                .set_pos((2, 92 + bob_l))
+                .set_priority(Priority::P2);
+            left_ship.show(frame);
+            let mut right_ship = Object::new(self.player_vram[3].clone());
+            right_ship
+                .set_pos((222, 92 + bob_r))
+                .set_priority(Priority::P2);
+            right_ship.show(frame);
             return;
         }
 
@@ -1145,34 +1264,12 @@ impl Renderer {
                 ship.set_pos((px, py)).set_priority(Priority::P2);
                 ship.show(frame);
 
-                // Unmistakable in-world charged-up indicator right on your fighter!
-                let stocks = game.homing_stocks();
-                if stocks >= MAX_HOMING_STOCKS {
-                    // MAX CHARGE: two bright plasma orbs orbiting smoothly around the fighter!
-                    let ang = (fx.tick.wrapping_mul(6)) as u8;
-                    let orb_idx = 6 + game.polarity.as_u8() as usize;
-                    for off in [0u8, 128u8] {
-                        let a = ang.wrapping_add(off);
-                        let ox = cx + ((cos256(a) * 12) >> 8) - 4;
-                        let oy = cy + ((sin256(a) * 12) >> 8) - 4;
-                        let mut orb = Object::new(self.bullet_vram[orb_idx].clone());
-                        orb.set_pos((ox, oy)).set_priority(Priority::P2);
-                        orb.show(frame);
-                    }
-                } else if stocks > 0 {
-                    // CHARGED (1..=11 stocks ready): twin glowing wingtip charge pips!
-                    let orb_idx = if ((fx.tick >> 3) & 1) == 0 {
-                        6 + game.polarity.as_u8() as usize
-                    } else {
-                        8 + game.polarity.as_u8() as usize
-                    };
-                    let bob = ((fx.tick >> 3) & 1) as i32;
-                    for side in [-10i32, 10i32] {
-                        let mut pip = Object::new(self.bullet_vram[orb_idx].clone());
-                        pip.set_pos((cx + side - 4, cy + 2 + bob - 4))
-                            .set_priority(Priority::P2);
-                        pip.show(frame);
-                    }
+                // Unmistakable in-world FULL CHARGE golden wing-lock halo (never bullet-shaped!)
+                if game.is_energy_full() {
+                    let halo_idx = if ((fx.tick >> 3) & 1) == 0 { 8 } else { 9 };
+                    let mut halo = Object::new(self.player_vram[halo_idx].clone());
+                    halo.set_pos((px, py)).set_priority(Priority::P2);
+                    halo.show(frame);
                 }
             }
 
@@ -1337,6 +1434,18 @@ fn draw_text(bg: &mut CachedBg, x: i32, y: i32, text: &str, color: FontColor) {
     }
 }
 
+fn draw_text_centered(bg: &mut CachedBg, center_x: i32, y: i32, text: &str, color: FontColor) {
+    let start_x = center_x - ((text.len() as i32) / 2);
+    draw_text(bg, start_x, y, text, color);
+}
+
+fn draw_divider(bg: &mut CachedBg, x0: i32, x1: i32, y: i32) {
+    for x in x0..=x1 {
+        bg.set_tile(x, y, tile_ids::TILE_MODAL_DIV);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn draw_menu_row(
     bg: &mut CachedBg,
     x: i32,
@@ -1345,6 +1454,7 @@ fn draw_menu_row(
     val: Option<&str>,
     selected: bool,
     blink: bool,
+    show_arrows: bool,
 ) {
     if selected && blink {
         bg.set_tile(x, y, tile_ids::TILE_CURSOR);
@@ -1359,20 +1469,31 @@ fn draw_menu_row(
     draw_text(bg, x + 2, y, label, col);
     if let Some(v) = val {
         let vx = x + 11;
-        for dx in 0..6 {
+        for dx in 0..8 {
             bg.set_tile(vx + dx, y, tile_ids::TILE_DARK_WELL);
         }
-        draw_text(
-            bg,
-            vx,
-            y,
-            v,
-            if selected {
-                FontColor::Cyan
-            } else {
-                FontColor::Ivory
-            },
-        );
+        if selected && show_arrows {
+            bg.set_tile(vx, y, tile_ids::glyph_tile(b'<', FontColor::Gold));
+            draw_text(bg, vx + 1, y, v, FontColor::Cyan);
+            let right_arrow_x = vx + 1 + (v.len() as i32);
+            bg.set_tile(
+                right_arrow_x,
+                y,
+                tile_ids::glyph_tile(b'>', FontColor::Gold),
+            );
+        } else {
+            draw_text(
+                bg,
+                vx + 1,
+                y,
+                v,
+                if selected {
+                    FontColor::Cyan
+                } else {
+                    FontColor::Ivory
+                },
+            );
+        }
     }
 }
 

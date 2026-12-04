@@ -4,9 +4,9 @@ Asset generator for POLAR WING (2D Dual-Polarity Vertical Shoot-'Em-Up).
 Zero external dependencies: runs with stock /usr/bin/python3 (stdlib only).
 
 Generates:
-  - polar_gba/assets/bg_tiles.png       (256x128, 32x16 tiles, 4bpp GBA palette safe)
+  - polar_gba/assets/bg_tiles.png       (256x160, 32x20 tiles, 4bpp GBA palette safe)
   - polar_gba/assets/title_bg.png       (240x160, 30x20 tiles, 4bpp GBA palette safe)
-  - polar_gba/assets/spr_player.png     (128x16,  8 frames of 16x16: White/Black ship + bank + ring)
+  - polar_gba/assets/spr_player.png     (160x16, 10 frames of 16x16: White/Black ship + bank + ring + max halo)
   - polar_gba/assets/spr_shots.png      (64x16,   4 frames of 16x16: Twin laser + muzzle aura)
   - polar_gba/assets/spr_bullets.png    (96x8,   12 frames of 8x8: Orbs, needles, homing, sparks)
   - polar_gba/assets/spr_enemies_16.png (192x16, 12 frames of 16x16: Scouts..Vanguards)
@@ -14,7 +14,7 @@ Generates:
   - polar_gba/assets/spr_fx_16.png      (128x16,  8 frames of 16x16: White/Black explosions)
   - polar_gba/assets/spr_badges.png     (192x16,  6 frames of 32x16: Arcade popup badges)
   - polar_gba/assets/bgm_*.wav          (4 driving 16-bit shmup tracks, 18157 Hz mono PCM)
-  - polar_gba/assets/sfx_*.wav          (10 crisp combat SFX, 18157 Hz mono PCM)
+  - polar_gba/assets/sfx_*.wav          (11 crisp combat SFX, 18157 Hz mono PCM)
 """
 
 from __future__ import annotations
@@ -246,7 +246,7 @@ def verify_sprite_frames(canvas: Canvas, fw: int, fh: int, name: str) -> int:
 
 
 # =============================================================================
-# Crisp 5x7 Arcade Bitmap Font (ASCII 32..95)
+# Crisp 5x7 (+1px descender) Arcade Bitmap Font (ASCII 32..=126)
 # =============================================================================
 
 FONT_5X7: Dict[str, List[str]] = {
@@ -314,6 +314,37 @@ FONT_5X7: Dict[str, List[str]] = {
     "]": [".###.", "...#.", "...#.", "...#.", "...#.", "...#.", ".###."],
     "^": ["..#..", ".#.#.", "#...#", ".....", ".....", ".....", "....."],
     "_": [".....", ".....", ".....", ".....", ".....", ".....", "#####"],
+    "`": [".#...", "..#..", ".....", ".....", ".....", ".....", "....."],
+    "a": [".....", ".....", ".###.", "....#", ".####", "#...#", ".####"],
+    "b": ["#....", "#....", "####.", "#...#", "#...#", "#...#", "####."],
+    "c": [".....", ".....", ".###.", "#...#", "#....", "#...#", ".###."],
+    "d": ["....#", "....#", ".####", "#...#", "#...#", "#...#", ".####"],
+    "e": [".....", ".....", ".###.", "#...#", "#####", "#....", ".###."],
+    "f": ["..##.", ".#...", ".#...", "####.", ".#...", ".#...", ".#..."],
+    "g": [".....", ".....", ".####", "#...#", "#...#", ".####", "....#", ".###."],
+    "h": ["#....", "#....", "####.", "#...#", "#...#", "#...#", "#...#"],
+    "i": ["..#..", ".....", ".##..", "..#..", "..#..", "..#..", ".###."],
+    "j": ["...#.", ".....", "..##.", "...#.", "...#.", "...#.", "#..#.", ".##.."],
+    "k": ["#....", "#....", "#..#.", "#.#..", "##...", "#.#..", "#..#."],
+    "l": [".##..", "..#..", "..#..", "..#..", "..#..", "..#..", ".###."],
+    "m": [".....", ".....", "##.##", "#.#.#", "#.#.#", "#.#.#", "#...#"],
+    "n": [".....", ".....", "####.", "#...#", "#...#", "#...#", "#...#"],
+    "o": [".....", ".....", ".###.", "#...#", "#...#", "#...#", ".###."],
+    "p": [".....", ".....", "####.", "#...#", "#...#", "####.", "#....", "#...."],
+    "q": [".....", ".....", ".####", "#...#", "#...#", ".####", "....#", "....#"],
+    "r": [".....", ".....", ".#.##", ".##..", ".#...", ".#...", ".#..."],
+    "s": [".....", ".....", ".####", "#....", ".###.", "....#", "####."],
+    "t": [".#...", ".#...", "####.", ".#...", ".#...", ".#...", "..##."],
+    "u": [".....", ".....", "#...#", "#...#", "#...#", "#...#", ".####"],
+    "v": [".....", ".....", "#...#", "#...#", "#...#", ".#.#.", "..#.."],
+    "w": [".....", ".....", "#...#", "#...#", "#.#.#", "#.#.#", ".#.#."],
+    "x": [".....", ".....", "#...#", ".#.#.", "..#..", ".#.#.", "#...#"],
+    "y": [".....", ".....", "#...#", "#...#", "#...#", ".####", "....#", ".###."],
+    "z": [".....", ".....", "#####", "...#.", "..#..", ".#...", "#####"],
+    "{": ["..##.", ".#...", ".#...", "##...", ".#...", ".#...", "..##."],
+    "|": ["..#..", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
+    "}": [".##..", "...#.", "...#.", "...##", "...#.", "...#.", ".##.."],
+    "~": [".....", ".....", ".##.#", "#..#.", ".....", ".....", "....."],
 }
 
 
@@ -323,11 +354,15 @@ def draw_tile_glyph(canvas: Canvas, tile_idx: int, ch: str, fg: RGBA, shadow: RG
     canvas.fill_rect(tx, ty, 8, 8, PANEL_DARK)
     rows = FONT_5X7.get(ch, FONT_5X7[" "])
     for r, row in enumerate(rows):
+        if 1 + r >= 8:
+            continue
         for c, bit in enumerate(row):
             if bit == "#":
                 canvas.set(tx + 2 + c, ty + 1 + r, shadow)
                 canvas.set(tx + 1 + c, ty + 1 + r, shadow)
     for r, row in enumerate(rows):
+        if r >= 8:
+            continue
         for c, bit in enumerate(row):
             if bit == "#":
                 canvas.set(tx + 1 + c, ty + r, fg)
@@ -391,11 +426,11 @@ def draw_9slice(
 
 
 # =============================================================================
-# 1. Background Tileset (`bg_tiles.png`: 256x128 = 32x16 tiles)
+# 1. Background Tileset (`bg_tiles.png`: 256x160 = 32x20 tiles)
 # =============================================================================
 
 def build_bg_tiles() -> Canvas:
-    c = Canvas(256, 128, KEY_BG)
+    c = Canvas(256, 160, KEY_BG)
 
     # Row 0: HUD Panels, Dividers, Polarity & Chain Icons
     draw_9slice(c, 1, PANEL_MID, STEEL_LIGHT, PANEL_HI, PANEL_DARK, rivet=GOLD_DARK)
@@ -512,11 +547,12 @@ def build_bg_tiles() -> Canvas:
 
     # Row 1: Laser Energy Gauge (White 32..40, Black 41..49) & Boss HP Bar (50..58)
     for step in range(9):
-        # White energy bar
+        # White energy bar (recessed INK_BLACK track for crisp empty/fill contrast)
         ox, oy = tile_origin(32 + step)
         c.fill_rect(ox, oy, 8, 8, PANEL_DARK)
-        c.hline(ox, ox + 7, oy + 1, PANEL_HI)
+        c.hline(ox, ox + 7, oy + 1, STEEL_LIGHT)
         c.hline(ox, ox + 7, oy + 6, PANEL_HI)
+        c.fill_rect(ox, oy + 2, 8, 4, INK_BLACK)
         if step > 0:
             c.fill_rect(ox, oy + 2, step, 4, CYAN_MID)
             c.fill_rect(ox, oy + 2, step, 2, CYAN_HI)
@@ -525,32 +561,77 @@ def build_bg_tiles() -> Canvas:
         # Black energy bar
         ox, oy = tile_origin(41 + step)
         c.fill_rect(ox, oy, 8, 8, PANEL_DARK)
-        c.hline(ox, ox + 7, oy + 1, PANEL_HI)
+        c.hline(ox, ox + 7, oy + 1, STEEL_LIGHT)
         c.hline(ox, ox + 7, oy + 6, PANEL_HI)
+        c.fill_rect(ox, oy + 2, 8, 4, INK_BLACK)
         if step > 0:
             c.fill_rect(ox, oy + 2, step, 4, CRIMSON_MID)
             c.fill_rect(ox, oy + 2, step, 2, CRIMSON_HI)
-            c.hline(ox, ox + step - 1, oy + 2, GOLD_HI)
+            c.hline(ox, ox + step - 1, oy + 2, WHITE_CORE)
 
         # Boss HP bar
         ox, oy = tile_origin(50 + step)
-        c.fill_rect(ox, oy, 8, 8, INK_BLACK)
+        c.fill_rect(ox, oy, 8, 8, PANEL_DARK)
         c.hline(ox, ox + 7, oy + 1, STEEL_LIGHT)
-        c.hline(ox, ox + 7, oy + 6, STEEL_LIGHT)
-        c.fill_rect(ox, oy + 2, 8, 4, PANEL_DARK)
+        c.hline(ox, ox + 7, oy + 6, PANEL_HI)
+        c.fill_rect(ox, oy + 2, 8, 4, INK_BLACK)
         if step > 0:
             c.fill_rect(ox, oy + 2, step, 4, CRIMSON_MID)
             c.fill_rect(ox, oy + 2, step, 2, GOLD_HI)
+        c.hline(ox, ox + 7, oy + 7, PANEL_HI)
 
         # Charged / MAX Gold-White Laser Bar (tiles 206..=214)
         ox, oy = tile_origin(206 + step)
         c.fill_rect(ox, oy, 8, 8, PANEL_DARK)
         c.hline(ox, ox + 7, oy + 1, GOLD_HI)
         c.hline(ox, ox + 7, oy + 6, GOLD_HI)
+        c.fill_rect(ox, oy + 2, 8, 4, INK_BLACK)
         if step > 0:
             c.fill_rect(ox, oy + 2, step, 4, GOLD_DARK)
             c.fill_rect(ox, oy + 2, step, 3, GOLD_HI)
             c.hline(ox, ox + step - 1, oy + 2, WHITE_CORE)
+
+    # 215: Low-Health Life Ship Icon (crimson warning variant for 1 ship left)
+    ox, oy = tile_origin(215)
+    c.fill_rect(ox, oy, 8, 8, PANEL_DARK)
+    for ry, row in enumerate(ship_pat):
+        for rx, ch in enumerate(row):
+            if ch == "#":
+                c.set(ox + rx, oy + ry, CRIMSON_HI)
+            elif ch == "+":
+                c.set(ox + rx, oy + ry, GOLD_HI)
+
+    # 216: Modal inner horizontal divider (sits cleanly inside PANEL_DARK modals)
+    ox, oy = tile_origin(216)
+    c.fill_rect(ox, oy, 8, 8, PANEL_DARK)
+    c.hline(ox, ox + 7, oy + 3, INK_BLACK)
+    c.hline(ox, ox + 7, oy + 4, PANEL_HI)
+    c.set(ox + 3, oy + 4, STEEL_LIGHT)
+
+    # 217: Subtle vertical HUD divider pipe
+    ox, oy = tile_origin(217)
+    c.fill_rect(ox, oy, 8, 8, PANEL_DARK)
+    c.vline(ox + 3, oy + 1, oy + 6, INK_BLACK)
+    c.vline(ox + 4, oy + 1, oy + 6, PANEL_HI)
+
+    # 218: Row-1 slim dark ribbon well with crisp bottom bevel (for boss bar & tactical cues)
+    ox, oy = tile_origin(218)
+    c.fill_rect(ox, oy, 8, 8, PANEL_DARK)
+    c.hline(ox, ox + 7, oy + 7, PANEL_HI)
+
+    # 219: Row-1 gold-accented ribbon well (for MAX CHARGE callout)
+    ox, oy = tile_origin(219)
+    c.fill_rect(ox, oy, 8, 8, PANEL_DARK)
+    c.hline(ox, ox + 7, oy, GOLD_DARK)
+    c.hline(ox, ox + 7, oy + 7, GOLD_HI)
+
+    # 220: Blazing White-Gold MAX Gauge Pulse Segment (alternates with tile 214 at FULL charge!)
+    ox, oy = tile_origin(220)
+    c.fill_rect(ox, oy, 8, 8, PANEL_DARK)
+    c.hline(ox, ox + 7, oy + 1, WHITE_CORE)
+    c.hline(ox, ox + 7, oy + 6, WHITE_CORE)
+    c.fill_rect(ox, oy + 2, 8, 4, GOLD_HI)
+    c.fill_rect(ox, oy + 3, 8, 2, WHITE_CORE)
 
     # 59, 60: Gauge caps
     ox, oy = tile_origin(59)
@@ -584,10 +665,10 @@ def build_bg_tiles() -> Canvas:
     ox, oy = tile_origin(63)
     c.fill_rect(ox, oy, 8, 8, PANEL_MID)
 
-    # Rows 2..3 (64..127): Ivory Arcade Font
-    # Rows 4..5 (128..191): Gold Arcade Font
-    # Rows 12..13 (384..447): Cyan Arcade Font
-    # Rows 14..15 (448..511): Crimson Arcade Font
+    # Rows 2..3 (64..127) + Row 16 (512..542): Ivory Arcade Font
+    # Rows 4..5 (128..191) + Row 17 (544..574): Gold Arcade Font
+    # Rows 12..13 (384..447) + Row 18 (576..606): Cyan Arcade Font
+    # Rows 14..15 (448..511) + Row 19 (608..638): Crimson Arcade Font
     for code in range(32, 96):
         ch = chr(code)
         idx = code - 32
@@ -595,6 +676,14 @@ def build_bg_tiles() -> Canvas:
         draw_tile_glyph(c, 128 + idx, ch, GOLD_HI, INK_BLACK)
         draw_tile_glyph(c, 384 + idx, ch, CYAN_HI, INK_BLACK)
         draw_tile_glyph(c, 448 + idx, ch, CRIMSON_HI, INK_BLACK)
+
+    for code in range(96, 127):
+        ch = chr(code)
+        idx = code - 96
+        draw_tile_glyph(c, 512 + idx, ch, WHITE_CORE, INK_BLACK)
+        draw_tile_glyph(c, 544 + idx, ch, GOLD_HI, INK_BLACK)
+        draw_tile_glyph(c, 576 + idx, ch, CYAN_HI, INK_BLACK)
+        draw_tile_glyph(c, 608 + idx, ch, CRIMSON_HI, INK_BLACK)
 
     # =========================================================================
     # Chapter 1: IDEAL (Cloudbound Skyway)
@@ -833,46 +922,52 @@ def draw_big_letter(
 def build_title_bg() -> Canvas:
     c = Canvas(240, 160, PANEL_DARK)
 
-    # Dual-polarity diagonal split sky (strictly using HUD 15-color palette so every tile <= 15!)
+    # Dual-polarity diagonal split sky strictly above the subtitle band (y < 45)
     for y in range(160):
         for x in range(240):
-            # Diagonal split leaning cleanly through the center
-            split_x = 120 + (y - 80) // 3
+            if y >= 64:
+                # Subtle dark steel framing around menu card
+                if (x + y) % 16 == 0 and (x < 20 or x >= 220):
+                    c.set(x, y, PANEL_MID)
+                else:
+                    c.set(x, y, PANEL_DARK)
+                continue
+            if y >= 45:
+                # Clean dark band behind subtitle so letters stay razor sharp
+                c.set(x, y, PANEL_DARK)
+                continue
+            split_x = 120 + (y - 24) // 4
             if abs(x - split_x) <= 1:
                 c.set(x, y, GOLD_HI if (y // 4) % 2 == 0 else GOLD_DARK)
             elif x < split_x:
-                # Left: Light / White polarity sector (deep cyan-navy gradient + grid streaks)
-                if y < 68 and (x + y * 2) % 29 == 0:
+                if (x + y * 2) % 31 == 0:
                     c.set(x, y, CYAN_DARK)
-                elif (x % 16 == 0 or y % 16 == 0) and y < 80:
+                elif x % 16 == 0 or y % 16 == 0:
                     c.set(x, y, PANEL_MID)
                 else:
                     c.set(x, y, PANEL_DARK)
             else:
-                # Right: Shadow / Black polarity sector (deep obsidian + crimson grid streaks)
-                if y < 68 and (x - y * 2) % 29 == 0:
+                if (x - y * 2) % 31 == 0:
                     c.set(x, y, CRIMSON_DARK)
-                elif (x % 16 == 0 or y % 16 == 0) and y < 80:
+                elif x % 16 == 0 or y % 16 == 0:
                     c.set(x, y, INK_BLACK)
                 else:
                     c.set(x, y, PANEL_DARK)
 
-    # Subtle glowing polarity rings in upper corners (pure 2D emblem motif!)
-    c.draw_ring(34, 34, 24, 22, CYAN_DARK)
-    c.draw_ring(34, 34, 16, 15, CYAN_MID)
-    c.draw_ring(206, 34, 24, 22, CRIMSON_DARK)
-    c.draw_ring(206, 34, 16, 15, CRIMSON_MID)
+    # Subtle glowing polarity rings framing the upper corners
+    c.draw_ring(30, 30, 22, 20, CYAN_DARK)
+    c.draw_ring(30, 30, 14, 13, CYAN_MID)
+    c.draw_ring(210, 30, 22, 20, CRIMSON_DARK)
+    c.draw_ring(210, 30, 14, 13, CRIMSON_MID)
 
-    # Heroic twin-polarity Ikaruga fighter emblem behind title
-    cx, cy = 120, 44
-    # Left white wing
-    c.fill_poly([(cx - 1, cy - 26), (cx - 1, cy + 16), (cx - 40, cy + 10), (cx - 14, cy - 12)], CYAN_DARK)
-    c.fill_poly([(cx - 1, cy - 22), (cx - 1, cy + 10), (cx - 32, cy + 6), (cx - 12, cy - 10)], CYAN_MID)
-    # Right black/crimson wing
-    c.fill_poly([(cx + 1, cy - 26), (cx + 1, cy + 16), (cx + 40, cy + 10), (cx + 14, cy - 12)], CRIMSON_DARK)
-    c.fill_poly([(cx + 1, cy - 22), (cx + 1, cy + 10), (cx + 32, cy + 6), (cx + 12, cy - 10)], CRIMSON_MID)
+    # Heroic twin-polarity fighter wing emblem behind logo
+    cx, cy = 120, 38
+    c.fill_poly([(cx - 1, cy - 22), (cx - 1, cy + 14), (cx - 38, cy + 8), (cx - 14, cy - 10)], CYAN_DARK)
+    c.fill_poly([(cx - 1, cy - 18), (cx - 1, cy + 9), (cx - 30, cy + 5), (cx - 12, cy - 8)], CYAN_MID)
+    c.fill_poly([(cx + 1, cy - 22), (cx + 1, cy + 14), (cx + 38, cy + 8), (cx + 14, cy - 10)], CRIMSON_DARK)
+    c.fill_poly([(cx + 1, cy - 18), (cx + 1, cy + 9), (cx + 30, cy + 5), (cx + 12, cy - 8)], CRIMSON_MID)
 
-    # Bold "POLAR WING" split-polarity logo centered at y=14..42
+    # Bold "POLAR WING" split-polarity logo centered at y=10..38
     sx, sy = 3, 4
     spacing = 20
     left_word = "POLAR"
@@ -881,18 +976,18 @@ def build_title_bg() -> Canvas:
     total_w = len(left_word) * spacing - 5 + gap + len(right_word) * spacing - 5
     start_x = (240 - total_w) // 2
     for idx, ch in enumerate(left_word):
-        draw_big_letter(c, ch, start_x + idx * spacing, 14, sx, sy, WHITE_CORE, CYAN_HI, CYAN_MID, INK_BLACK)
+        draw_big_letter(c, ch, start_x + idx * spacing, 10, sx, sy, WHITE_CORE, CYAN_HI, CYAN_MID, INK_BLACK)
     right_x = start_x + len(left_word) * spacing - 5 + gap
     for idx, ch in enumerate(right_word):
-        draw_big_letter(c, ch, right_x + idx * spacing, 14, sx, sy, CRIMSON_HI, CRIMSON_MID, CRIMSON_DARK, INK_BLACK)
+        draw_big_letter(c, ch, right_x + idx * spacing, 10, sx, sy, CRIMSON_HI, CRIMSON_MID, CRIMSON_DARK, INK_BLACK)
 
     # Crisp horizontal accent bar under logo
-    c.fill_rect(22, 46, 98, 2, CYAN_HI)
-    c.fill_rect(120, 46, 98, 2, CRIMSON_HI)
-    c.fill_rect(116, 45, 8, 4, GOLD_HI)
+    c.fill_rect(22, 42, 98, 2, CYAN_HI)
+    c.fill_rect(120, 42, 98, 2, CRIMSON_HI)
+    c.fill_rect(116, 41, 8, 4, GOLD_HI)
 
-    # Subtitle "DUAL POLARITY SHOOTER" rendered directly into pixels at y=52
-    sub = "DUAL POLARITY SHOOTER"
+    # Subtitle "Dual Polarity Shooter" rendered cleanly at y=49
+    sub = "Dual Polarity Shooter"
     sub_x = (240 - len(sub) * 6) // 2
     for i, ch in enumerate(sub):
         rows = FONT_5X7.get(ch, FONT_5X7[" "])
@@ -900,16 +995,24 @@ def build_title_bg() -> Canvas:
         for r, row in enumerate(rows):
             for k, bit in enumerate(row):
                 if bit == "#":
-                    c.set(sub_x + i * 6 + k + 1, 53 + r, INK_BLACK)
-                    c.set(sub_x + i * 6 + k, 52 + r, col)
+                    c.set(sub_x + i * 6 + k + 1, 50 + r, INK_BLACK)
+                    c.set(sub_x + i * 6 + k, 49 + r, col)
 
-    # Clean recessed menu stage frame in lower half (x=24..216, y=64..152)
-    c.fill_rect(24, 64, 192, 88, INK_BLACK)
-    c.fill_rect(26, 66, 188, 84, PANEL_DARK)
-    c.rect_outline(25, 65, 190, 86, PANEL_HI)
-    c.hline(26, 119, 65, CYAN_MID)
-    c.hline(120, 213, 65, CRIMSON_MID)
-    c.hline(26, 213, 150, STEEL_LIGHT)
+    # Clean beveled menu card (x=18..222, y=62..144) leaving y=148..159 for footer bar
+    c.fill_rect(18, 62, 204, 82, INK_BLACK)
+    c.fill_rect(20, 64, 200, 78, PANEL_DARK)
+    c.rect_outline(19, 63, 202, 80, PANEL_HI)
+    c.hline(20, 118, 63, CYAN_MID)
+    c.hline(122, 219, 63, CRIMSON_MID)
+    c.fill_rect(118, 62, 4, 3, GOLD_HI)
+    c.hline(20, 219, 142, STEEL_LIGHT)
+    # Corner rivets
+    for rx, ry in [(22, 66), (217, 66), (22, 139), (217, 139)]:
+        c.set(rx, ry, STEEL_LIGHT)
+
+    # Subtle bottom control bar strip (y=148..159) matching glyph PANEL_DARK seamlessly
+    c.hline(0, 239, 148, PANEL_HI)
+    c.fill_rect(0, 149, 240, 11, PANEL_DARK)
 
     return c
 
@@ -987,7 +1090,7 @@ def draw_player_ship(c: Canvas, fx: int, polarity: int, bank: int) -> None:
 
 
 def build_player_sheet() -> Canvas:
-    c = Canvas(128, 16, TRANSPARENT)
+    c = Canvas(160, 16, TRANSPARENT)
     # 0..2: WHITE neutral, left, right
     draw_player_ship(c, 0, 0, 0)
     draw_player_ship(c, 16, 0, -1)
@@ -1002,6 +1105,37 @@ def build_player_sheet() -> Canvas:
     # 7: Polarity switch ring BLACK
     c.draw_ring(112 + 8.0, 8.0, 7.6, 5.6, CRIMSON_MID)
     c.draw_ring(112 + 8.0, 8.0, 6.8, 6.0, GOLD_HI)
+
+    # 8: MAX CHARGE Golden Wing Brackets A (geometric chevrons, unmistakably NOT bullets!)
+    fx = 128
+    # Four crisp golden corner lock brackets around the fighter
+    for bx, by, sx, sy in [(1, 2, 1, 1), (14, 2, -1, 1), (1, 13, 1, -1), (14, 13, -1, -1)]:
+        c.set(fx + bx, by, WHITE_CORE)
+        c.set(fx + bx + sx, by, GOLD_HI)
+        c.set(fx + bx + sx * 2, by, GOLD_DARK)
+        c.set(fx + bx, by + sy, GOLD_HI)
+        c.set(fx + bx, by + sy * 2, GOLD_DARK)
+    # Subtle top crown glint
+    c.hline(fx + 6, fx + 9, 0, GOLD_HI)
+    c.set(fx + 7, 0, WHITE_CORE)
+    c.set(fx + 8, 0, WHITE_CORE)
+
+    # 9: MAX CHARGE Golden Wing Brackets B (pulsed/expanded bright phase)
+    fx = 144
+    for bx, by, sx, sy in [(0, 1, 1, 1), (15, 1, -1, 1), (0, 14, 1, -1), (15, 14, -1, -1)]:
+        c.set(fx + bx, by, WHITE_CORE)
+        c.set(fx + bx + sx, by, WHITE_CORE)
+        c.set(fx + bx + sx * 2, by, GOLD_HI)
+        c.set(fx + bx + sx * 3, by, GOLD_DARK)
+        c.set(fx + bx, by + sy, WHITE_CORE)
+        c.set(fx + bx, by + sy * 2, GOLD_HI)
+        c.set(fx + bx, by + sy * 3, GOLD_DARK)
+    # Bright wingtip spark chevrons on sides
+    c.vline(fx + 0, 6, 9, GOLD_HI)
+    c.vline(fx + 15, 6, 9, GOLD_HI)
+    c.set(fx + 0, 7, WHITE_CORE)
+    c.set(fx + 15, 7, WHITE_CORE)
+
     return c
 
 
@@ -1037,19 +1171,20 @@ def build_bullets_sheet() -> Canvas:
     c.fill_circle(4.0, 4.0, 2.1, CYAN_HI)
     c.fill_rect(3, 3, 2, 2, WHITE_CORE)
 
-    # 1: Enemy Orb BLACK (unmistakable dark obsidian core + blazing crimson-amber halo!)
-    c.fill_circle(12.0, 4.0, 3.6, CRIMSON_MID)
-    c.fill_circle(12.0, 4.0, 2.8, CRIMSON_HI)
-    c.fill_circle(12.0, 4.0, 1.9, INK_BLACK)
-    c.set(11, 2, GOLD_HI)
+    # 1: Enemy Orb BLACK (pure obsidian core + blazing crimson halo; gold reserved for player power!)
+    c.fill_circle(12.0, 4.0, 3.6, CRIMSON_DARK)
+    c.fill_circle(12.0, 4.0, 3.0, CRIMSON_MID)
+    c.fill_circle(12.0, 4.0, 2.2, CRIMSON_HI)
+    c.fill_circle(12.0, 4.0, 1.5, INK_BLACK)
 
-    # 2: Enemy Needle/Diamond WHITE
-    c.fill_poly([(20.0, 0.2), (23.2, 4.0), (20.0, 7.8), (16.8, 4.0)], CYAN_MID)
-    c.fill_poly([(20.0, 1.4), (22.0, 4.0), (20.0, 6.6), (18.0, 4.0)], WHITE_CORE)
+    # 2: Enemy Energy Diamond WHITE (luminous 4-point energy star, clearly absorbable)
+    c.fill_poly([(20.0, 0.4), (23.6, 4.0), (20.0, 7.6), (16.4, 4.0)], CYAN_MID)
+    c.fill_poly([(20.0, 1.4), (22.6, 4.0), (20.0, 6.6), (17.4, 4.0)], CYAN_HI)
+    c.fill_rect(19, 3, 2, 2, WHITE_CORE)
 
-    # 3: Enemy Needle/Diamond BLACK
-    c.fill_poly([(28.0, 0.2), (31.2, 4.0), (28.0, 7.8), (24.8, 4.0)], CRIMSON_HI)
-    c.fill_poly([(28.0, 1.4), (30.2, 4.0), (28.0, 6.6), (25.8, 4.0)], CRIMSON_MID)
+    # 3: Enemy Energy Diamond BLACK (luminous crimson 4-point star with dark core)
+    c.fill_poly([(28.0, 0.4), (31.6, 4.0), (28.0, 7.6), (24.4, 4.0)], CRIMSON_MID)
+    c.fill_poly([(28.0, 1.4), (30.6, 4.0), (28.0, 6.6), (25.4, 4.0)], CRIMSON_HI)
     c.fill_rect(27, 3, 2, 2, INK_BLACK)
 
     # 4: Enemy Large Pulse Orb WHITE
@@ -1057,10 +1192,10 @@ def build_bullets_sheet() -> Canvas:
     c.fill_circle(36.0, 4.0, 3.1, CYAN_HI)
     c.fill_circle(36.0, 4.0, 2.1, WHITE_CORE)
 
-    # 5: Enemy Large Pulse Orb BLACK
-    c.fill_circle(44.0, 4.0, 3.9, GOLD_HI)
-    c.fill_circle(44.0, 4.0, 3.2, CRIMSON_MID)
-    c.fill_circle(44.0, 4.0, 2.0, INK_BLACK)
+    # 5: Enemy Large Pulse Orb BLACK (pure crimson/obsidian ring, no gold confusion)
+    c.fill_circle(44.0, 4.0, 3.9, CRIMSON_HI)
+    c.fill_circle(44.0, 4.0, 3.1, CRIMSON_MID)
+    c.fill_circle(44.0, 4.0, 1.9, INK_BLACK)
 
     # 6: Homing Laser Head WHITE
     c.fill_circle(52.0, 4.0, 3.6, CYAN_MID)
@@ -1107,13 +1242,27 @@ def build_enemies_16_sheet() -> Canvas:
         hi, mid, dark, glow_hi, glow_mid, glow_dark = polarity_palette(pol)
         core = WHITE_CORE if pol == 0 else INK_BLACK
 
-        # 0, 1: Scout Drone (nimble downward arrowhead)
+        # 0, 1: Scout Drone (unmistakable wide-winged combat fighter ship, NOT a rocket/dart!)
         fx = pol * 16
-        c.fill_poly([(fx + 8, 15), (fx + 14, 4), (fx + 8, 1), (fx + 2, 4)], INK_BLACK)
-        c.fill_poly([(fx + 8, 13.5), (fx + 12.6, 5), (fx + 8, 2.5), (fx + 3.4, 5)], dark)
-        c.fill_poly([(fx + 8, 12), (fx + 11, 5.5), (fx + 8, 4), (fx + 5, 5.5)], mid)
-        c.fill_rect(fx + 7, 5, 2, 5, glow_mid)
-        c.fill_rect(fx + 7, 6, 2, 2, glow_hi)
+        # Wide swept wings + twin rear pods + central nose hull
+        c.fill_poly([
+            (fx + 1, 5), (fx + 4, 2), (fx + 6, 4), (fx + 10, 4), (fx + 12, 2), (fx + 15, 5),
+            (fx + 14, 9), (fx + 11, 10), (fx + 8, 14), (fx + 5, 10), (fx + 2, 9),
+        ], INK_BLACK)
+        c.fill_poly([
+            (fx + 2.2, 5.5), (fx + 4.4, 3.2), (fx + 6, 5), (fx + 10, 5), (fx + 11.6, 3.2), (fx + 13.8, 5.5),
+            (fx + 13, 8.2), (fx + 10.5, 9), (fx + 8, 12.6), (fx + 5.5, 9), (fx + 3, 8.2),
+        ], dark)
+        # Mechanical armored wing plates & fuselage spine
+        c.fill_rect(fx + 3, 6, 3, 2, mid)
+        c.fill_rect(fx + 10, 6, 3, 2, mid)
+        c.fill_rect(fx + 6, 5, 4, 6, hi)
+        # Twin rear engine glow dots at top
+        c.set(fx + 4, 2, glow_hi)
+        c.set(fx + 11, 2, glow_hi)
+        # Clear cockpit / polarity reactor core
+        c.fill_rect(fx + 7, 6, 2, 3, glow_mid)
+        c.set(fx + 7, 7, glow_hi)
         c.set(fx + 8, 7, core)
 
         # 2, 3: Interceptor (swept twin-fang fighter)
@@ -1278,7 +1427,7 @@ def build_badges_sheet() -> Canvas:
     specs = [
         ("CHAIN", CYAN_HI, CYAN_DARK, GOLD_HI),
         ("MAX!", GOLD_HI, CRIMSON_DARK, WHITE_CORE),
-        ("FULL!", CYAN_HI, PANEL_HI, WHITE_CORE),
+        ("R:MAX", GOLD_HI, GOLD_DARK, WHITE_CORE),
         ("1-UP!", GOLD_HI, CYAN_DARK, WHITE_CORE),
         ("BREAK", CRIMSON_HI, CRIMSON_DARK, GOLD_HI),
         ("CLEAR", GOLD_HI, PANEL_HI, CYAN_HI),
@@ -2199,6 +2348,7 @@ def build_all_audio() -> None:
     write_wav(os.path.join(ASSETS_DIR, "sfx_chain.wav"), synth_arp_sfx([74, 78, 81, 86], 0.030, 0.110, 0.25))
     write_wav(os.path.join(ASSETS_DIR, "sfx_player_hit.wav"), synth_sweep(0.280, 320.0, 38.0, osc_saw, 0.72, 0.6))
     write_wav(os.path.join(ASSETS_DIR, "sfx_warning.wav"), synth_arp_sfx([79, 74, 79, 74], 0.085, 0.120, 0.25))
+    write_wav(os.path.join(ASSETS_DIR, "sfx_full.wav"), synth_arp_sfx([81, 86, 90, 93], 0.032, 0.140, 0.25))
 
 
 def main() -> int:

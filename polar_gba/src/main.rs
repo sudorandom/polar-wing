@@ -243,6 +243,8 @@ fn main(mut gba: Gba) -> ! {
                         save_data.bgm_track = audio.current_track;
                     } else if ev.player_hit {
                         audio.play_sfx(Sfx::PlayerHit);
+                    } else if ev.energy_full {
+                        audio.play_sfx(Sfx::ChargeFull);
                     } else if ev.chain_awarded > 0 {
                         audio.play_sfx(Sfx::Chain);
                     } else if ev.enemy_killed || ev.boss_phase_break {
